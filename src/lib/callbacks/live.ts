@@ -5,6 +5,8 @@
  *  - Abandoned: ServiceTitan call type "Abandoned" (the caller hung up before anyone answered).
  *    Calls typed Abandoned that have an agent on them are left out, matching the team's report.
  *  - Missed: any other inbound call with no agent on it
+ *  - Callback request: an inbound call tagged "Callback" in ServiceTitan (Broccoli AI adds this tag
+ *    when a caller asks to be called back). Same done rules as the others.
  * Calls ServiceTitan types "Not a lead" are left out completely.
  * It is done once someone calls that number back (any outbound call within 3 days), or the
  * customer calls us again and a CSR answers (any time later: the customer got through).
@@ -25,10 +27,15 @@ export interface LiveCall {
   customerName: string | null;
   voicemail: boolean;
   active: boolean;
+  /** ServiceTitan tag "Callback" on the call (added by Broccoli AI when the caller asks for a call back) */
+  callbackTag: boolean;
 }
 
-export type CallbackType = "Abandoned" | "Missed";
-export const CALLBACK_TYPES: CallbackType[] = ["Abandoned", "Missed"];
+export type CallbackType = "Abandoned" | "Missed" | "Callback request";
+export const CALLBACK_TYPES: CallbackType[] = ["Abandoned", "Missed", "Callback request"];
+
+/** ServiceTitan tag name that marks a call as needing a call back */
+export const CALLBACK_TAG = "callback";
 
 /** Our outbound call back only counts within this window after the missed call.
  *  The customer calling again and a CSR answering counts at any time. */
@@ -83,6 +90,8 @@ export const NOT_A_LEAD = "NotLead";
 
 export function typeOf(c: LiveCall): CallbackType | null {
   if (c.direction !== "inbound") return null;
+  // The caller asked to be called back (tagged by Broccoli AI), whatever the call type
+  if (c.callbackTag) return "Callback request";
   // ServiceTitan already decided these are not leads (and hides them), so no call back is owed
   if (c.callType === NOT_A_LEAD) return null;
   // Typed Abandoned but a CSR is on it: the team's report does not count these
@@ -111,7 +120,8 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
   for (const c of calls) {
     if (c.direction === "outbound") {
       add(phoneKey(c.to), { at: c.at, outbound: true, reached: c.durationSec >= REACHED_MIN_SECONDS, by: c.agentName, booked: c.callType === "Booked" });
-    } else if (c.agentName && c.callType !== "Abandoned") {
+    } else if (c.agentName && c.callType !== "Abandoned" && !c.callbackTag) {
+      // An answered call that ends with a call back request did not sort anything
       add(phoneKey(c.from), { at: c.at, outbound: false, reached: true, by: c.agentName, booked: c.callType === "Booked" });
     }
   }

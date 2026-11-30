@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Stats: every call back we owe, live from ServiceTitan, by type (Abandoned, Missed).
+ * Stats: every call back we owe, live from ServiceTitan, by type (Abandoned, Missed, Callback request).
  * Click a slice of the donut, or a row in the list, to see that type in detail.
  */
 import { useMemo, useState } from "react";
@@ -25,11 +25,13 @@ import { ConnectionError, LiveLoading, StaleNotice } from "./callbacks";
 const TYPE_COLOR: Record<CallbackType, string> = {
   Missed: "var(--type-missed)",
   Abandoned: "var(--type-abandoned)",
+  "Callback request": "var(--type-request)",
 };
 
 const TYPE_INFO: Record<CallbackType, string> = {
   Abandoned: "Callers who hung up before anyone answered. ServiceTitan marks these with the call type Abandoned (calls with an agent on them are left out).",
   Missed: "Inbound calls that no agent answered and that were not marked Abandoned or Not a lead.",
+  "Callback request": "Callers who asked to be called back. Broccoli AI tags these calls \"Callback\" in ServiceTitan.",
 };
 
 const LEVEL = ["", "var(--level-1)", "var(--level-2)", "var(--level-3)", "var(--level-4)", "var(--level-5)"];
@@ -58,7 +60,7 @@ export function StatsView() {
     <div>
       <PageHeader
         title="Stats"
-        description="Every missed and abandoned call, live from ServiceTitan. Click a slice of the chart to see its details."
+        description="Every missed or abandoned call and every call back request, live from ServiceTitan. Click a slice of the chart to see its details."
         actions={
           <DateRangePicker
             value={preset}
@@ -81,7 +83,7 @@ export function StatsView() {
           <SummaryTiles s={s} p={p} compareLabel={range.compare.label} />
 
           {s.total === 0 ? (
-            <EmptyState title="No missed or abandoned calls in this period" className="mt-8 rounded-[var(--radius-panel)] border border-dashed border-line-strong">
+            <EmptyState title="No call backs owed in this period" className="mt-8 rounded-[var(--radius-panel)] border border-dashed border-line-strong">
               Pick a longer date range to see past calls. New ones appear within 15 seconds.
             </EmptyState>
           ) : (
@@ -165,7 +167,7 @@ function SummaryTiles({ s, p, compareLabel }: { s: CallbackSummary; p: CallbackS
   // "Got called back" moves with volume, and "Still open" always looks worse for recent periods
   // (older call backs have had time to be done), so neither gets a comparison.
   const cells: { id: MetricId; label: string; value: number | null; prev: number | null; display: string; sub: string; tone?: string; bar?: number; note?: string }[] = [
-    { id: "callbacks_total", label: "Missed and abandoned", value: s.total, prev: p?.total ?? null, display: fmtInt(s.total), sub: "Inbound calls nobody answered" },
+    { id: "callbacks_total", label: "Call backs owed", value: s.total, prev: p?.total ?? null, display: fmtInt(s.total), sub: "Unanswered calls and call back requests" },
     { id: "callbacks_called_back", label: "Got called back", value: null, prev: null, display: fmtInt(s.calledBack), sub: `Out of ${fmtInt(s.total)}`, note: "See called back % for the trend" },
     {
       id: "callbacks_still_open",
@@ -183,7 +185,7 @@ function SummaryTiles({ s, p, compareLabel }: { s: CallbackSummary; p: CallbackS
       value: s.total ? s.rate : null,
       prev: p?.total ? p.rate : null,
       display: s.total ? fmtPct(s.rate) : "–",
-      sub: "Of missed and abandoned calls",
+      sub: "Of call backs owed",
       bar: s.rate,
     },
   ];
@@ -234,7 +236,7 @@ function Donut({
   const center = sel ? { big: fmtPct(sel.value / total), small: sel.id } : { big: fmtInt(total), small: "calls to return" };
   return (
     <div className="relative mx-auto w-full max-w-[22rem]">
-      <ChartBox height={300} label={`Donut chart of missed and abandoned calls: ${data.map((d) => `${d.id} ${d.value}`).join(", ")}.`}>
+      <ChartBox height={300} label={`Donut chart of call backs owed: ${data.map((d) => `${d.id} ${d.value}`).join(", ")}.`}>
         <PieChart>
           <Tooltip
             content={({ active, payload }) => {

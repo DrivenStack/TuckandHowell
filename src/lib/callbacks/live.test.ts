@@ -18,6 +18,7 @@ const call = (over: Partial<LiveCall>): LiveCall => ({
   customerName: "Dana Whitfield",
   voicemail: false,
   active: true,
+  callbackTag: false,
   ...over,
 });
 
@@ -32,6 +33,27 @@ describe("call backs from ServiceTitan calls", () => {
 
   it("leaves out calls typed Abandoned that have an agent on them", () => {
     expect(rows([call({ callType: "Abandoned", agentName: "Small, Lexa", durationSec: 23 })])).toHaveLength(0);
+  });
+
+  it("a call tagged Callback (Broccoli AI) becomes a Callback request, even though it was answered", () => {
+    const [r] = rows([call({ agentName: "Broccoli ", callType: "Excused", callbackTag: true })]);
+    expect(r.type).toBe("Callback request");
+    expect(r.doneByData).toBe(false);
+    expect(r.action).toBe("Call back");
+  });
+
+  it("the Callback tag is ignored once we call back or the customer gets through to a CSR", () => {
+    const tagged = { agentName: "Broccoli ", callType: "Unbooked", callbackTag: true };
+    const [us] = rows([call(tagged), call({ direction: "outbound", at: T0 + 20 * MIN, to: "8645550101", durationSec: 60, agentName: "Small, Lexa" })]);
+    expect(us.doneBy).toBe("us");
+    const [them] = rows([call(tagged), call({ at: T0 + 2 * 24 * 60 * MIN, agentName: "Small, Lexa", callType: "Booked" })]);
+    expect(them.doneBy).toBe("customer");
+  });
+
+  it("a call tagged Callback does not close an earlier missed call", () => {
+    const r = rows([call({ callType: "Abandoned" }), call({ at: T0 + 5 * MIN, agentName: "Broccoli ", callType: "Excused", callbackTag: true })]);
+    expect(r).toHaveLength(2);
+    expect(r.every((x) => !x.doneByData)).toBe(true);
   });
 
   it("leaves out calls ServiceTitan types Not a lead", () => {

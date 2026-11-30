@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Check, ListChecks, Minus, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, ListChecks, Minus, PhoneForwarded, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
 import { CALLBACK_TYPES, firstName, REACHED_MIN_SECONDS, RETURN_WINDOW_MS, type CallbackRow, type CallbackType } from "@/lib/callbacks/live";
 import { fmtElapsed, fmtInt } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primiti
 const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
   Abandoned: { icon: PhoneOff, hint: "The caller hung up before anyone answered (ServiceTitan call type: Abandoned)" },
   Missed: { icon: PhoneMissed, hint: "Inbound call with no agent on it in ServiceTitan (calls typed Not a lead are left out)" },
+  "Callback request": { icon: PhoneForwarded, hint: "The caller asked to be called back (tagged \"Callback\" in ServiceTitan by Broccoli AI)" },
 };
 
 type Status = "all" | "open" | "done";
@@ -33,7 +34,7 @@ export function CallbacksView() {
     <div>
       <PageHeader
         title="Callbacks"
-        description="Every missed and abandoned call, live from ServiceTitan. Open calls stay on top; once someone calls back, the row turns done and moves down."
+        description="Every missed or abandoned call and every call back request, live from ServiceTitan. Open calls stay on top; once someone calls back, the row turns done and moves down."
         actions={
           <DateRangePicker
             value={preset}
@@ -122,7 +123,7 @@ function Callbacks({
   }, []);
   const now = Math.max(baseNow, tick);
 
-  // Live notifications: someone called a customer back, or a new missed or abandoned call came in
+  // Live notifications: someone called a customer back, or a new call back is owed
   useEffect(() => {
     const byId = new Map(all.map((r) => [r.id, r]));
     for (const id of justDone.slice(0, 3)) {
@@ -299,7 +300,7 @@ function Callbacks({
 
       <section aria-label="Summary" className="mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-hero)] border border-line bg-panel sm:grid-cols-4">
         {[
-          { label: "Missed and abandoned", value: all.length, sub: rangeLabel, tone: undefined },
+          { label: "Call backs owed", value: all.length, sub: rangeLabel, tone: undefined },
           { label: "Needs action", value: open, sub: open ? "Nobody has called back yet" : "All handled", tone: open ? "text-alarm" : undefined },
           { label: "Reached a CSR", value: reached, sub: `Spoke ${REACHED_MIN_SECONDS} sec or more, or called in`, tone: undefined },
           { label: "Done", value: all.length - open, sub: "Called back, customer called us, or ticked by hand", tone: undefined },
@@ -358,7 +359,7 @@ function Callbacks({
       </div>
 
       <DataTable
-        caption="Missed and abandoned calls"
+        caption="Call backs owed"
         rows={rows}
         columns={columns}
         rowKey={(r) => r.id}
@@ -367,14 +368,14 @@ function Callbacks({
         csvName={`callbacks-${preset}`}
         rowClassName={(r) => (done.has(r.id) ? "bg-success-tint" : added.has(r.id) ? "bg-cool-tint" : !isDone(r) ? "bg-alarm-tint/40" : undefined)}
         empty={
-          <EmptyState icon={ListChecks} title={all.length ? "No calls match" : "No missed or abandoned calls in this period"} className="rounded-[var(--radius-panel)] border border-dashed border-line-strong">
+          <EmptyState icon={ListChecks} title={all.length ? "No calls match" : "No call backs owed in this period"} className="rounded-[var(--radius-panel)] border border-dashed border-line-strong">
             {all.length ? "Try another type, status or date range, or clear the search." : "New ones will appear here within 15 seconds of reaching ServiceTitan."}
           </EmptyState>
         }
       />
 
       <p className="mt-4 text-caption text-muted-foreground">
-        Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
+        Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI tagged &quot;Callback&quot; because the caller asked to be called back. Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
         outbound call to the caller&apos;s number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days; it marks the row done. If nobody calls back but the caller calls us
         again later and a CSR answers, the row is done too, marked &quot;no call back from us&quot;.
         Attempt counts our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.

@@ -30,10 +30,10 @@ export type MetricId = (typeof METRIC_IDS)[number];
 
 const defs: Omit<MetricDefinition, "id">[] = [
   {
-    name: "Missed and abandoned calls",
-    explanation: "Inbound calls nobody answered: callers who hung up before anyone picked up (Abandoned) and other unanswered calls (Missed).",
+    name: "Call backs owed",
+    explanation: "Inbound calls nobody answered (Abandoned, Missed), plus calls where the caller asked to be called back (tagged Callback by Broccoli AI).",
     formula:
-      "Inbound calls marked Abandoned with no agent on them, plus other inbound calls with no agent (calls typed Not a lead are left out)",
+      "Inbound calls marked Abandoned with no agent on them, plus other inbound calls with no agent, plus inbound calls tagged Callback (calls typed Not a lead are left out)",
     source: "ServiceTitan",
     format: "count",
     higherIsBetter: false,
@@ -42,7 +42,7 @@ const defs: Omit<MetricDefinition, "id">[] = [
   {
     name: "Got called back",
     explanation:
-      "Missed and abandoned calls that are sorted: someone called the number back within 3 days, or the caller called us again (any time later) and a CSR answered.",
+      "Call backs owed that are sorted: someone called the number back within 3 days, or the caller called us again (any time later) and a CSR answered.",
     formula: "Calls followed by an outbound call to the caller's number, or an answered inbound call from it",
     source: "ServiceTitan",
     format: "count",
@@ -51,8 +51,8 @@ const defs: Omit<MetricDefinition, "id">[] = [
   },
   {
     name: "Call backs still open",
-    explanation: "Missed and abandoned callers nobody has called back yet.",
-    formula: "Missed and abandoned calls − got called back",
+    explanation: "Callers we owe a call back that nobody has called back yet.",
+    formula: "Call backs owed − got called back",
     source: "ServiceTitan",
     format: "count",
     higherIsBetter: false,
@@ -60,8 +60,8 @@ const defs: Omit<MetricDefinition, "id">[] = [
   },
   {
     name: "Called back rate",
-    explanation: "Out of every missed and abandoned call, the share we have called back.",
-    formula: "Got called back ÷ missed and abandoned calls",
+    explanation: "Out of every call back owed, the share we have called back.",
+    formula: "Got called back ÷ call backs owed",
     source: "ServiceTitan",
     format: "percent",
     higherIsBetter: true,

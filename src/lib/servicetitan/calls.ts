@@ -5,7 +5,7 @@
  * ServiceTitan only for calls modified since the last sync (with a minute of overlap), so
  * new calls and call backs show up within seconds without re-downloading everything.
  */
-import type { LiveCall } from "@/lib/callbacks/live";
+import { CALLBACK_TAG, type LiveCall } from "@/lib/callbacks/live";
 import { stGetAll } from "./client";
 
 const CALLS = "telecom/v3/tenant/{tenant}/calls";
@@ -28,6 +28,7 @@ interface RawCall {
     active: boolean;
     customer: { id: number; name: string | null } | null;
     agent: { id: number; name: string | null } | null;
+    tags?: { id: number; typeName: string | null }[] | null;
   };
 }
 
@@ -62,6 +63,7 @@ function toLive(r: RawCall): LiveCall {
     customerName: c.customer?.name ?? null,
     voicemail: !!c.voiceMailUrl,
     active: c.active !== false,
+    callbackTag: (c.tags ?? []).some((t) => (t.typeName ?? "").trim().toLowerCase() === CALLBACK_TAG),
   };
 }
 

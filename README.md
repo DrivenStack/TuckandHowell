@@ -53,6 +53,7 @@ All in `src/lib/callbacks/live.ts`, tested in `live.test.ts`:
 |---|---|
 | Abandoned | Inbound call with ServiceTitan call type **Abandoned** (the caller hung up before anyone answered). Calls typed Abandoned that have an agent on them are left out, matching the team's report. |
 | Missed | Any other inbound call with **no agent** on it |
+| Callback request | Inbound call tagged **Callback** in ServiceTitan (Broccoli AI adds it when the caller asks to be called back), whatever its call type. Same done rules: once we call back or the caller gets through to a CSR, the tag no longer matters. |
 | Not a lead | Calls ServiceTitan types **Not a lead** (spam, vendors, hidden voicemails) are left out completely |
 | Call back | Any outbound call to the caller's number within 3 days. It marks the row **done** and moves it down. |
 | Customer called us | No call back from us, but the caller called again later (any time) and a CSR answered. The row is **done**, marked "no call back from us", and left out of our callback speed. |
