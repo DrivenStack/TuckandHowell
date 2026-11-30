@@ -375,7 +375,7 @@ function Callbacks({
       />
 
       <p className="mt-4 text-caption text-muted-foreground">
-        Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI tagged &quot;Callback&quot; because the caller asked to be called back. Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
+        Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI tagged &quot;Callback&quot; because the caller asked to be called back (booked calls are left out). Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
         outbound call to the caller&apos;s number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days; it marks the row done. If nobody calls back but the caller calls us
         again later and a CSR answers, the row is done too, marked &quot;no call back from us&quot;.
         Attempt counts our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.

@@ -6,7 +6,8 @@
  *    Calls typed Abandoned that have an agent on them are left out, matching the team's report.
  *  - Missed: any other inbound call with no agent on it
  *  - Callback request: an inbound call tagged "Callback" in ServiceTitan (Broccoli AI adds this tag
- *    when a caller asks to be called back). Same done rules as the others.
+ *    when a caller asks to be called back). Not when the call is Booked: the job is already booked.
+ *    Same done rules as the others.
  * Calls ServiceTitan types "Not a lead" are left out completely.
  * It is done once someone calls that number back (any outbound call within 3 days), or the
  * customer calls us again and a CSR answers (any time later: the customer got through).
@@ -88,10 +89,13 @@ export function firstName(name: string): string {
 /** ServiceTitan's call type for calls that are not leads (spam, vendors, wrong numbers...) */
 export const NOT_A_LEAD = "NotLead";
 
+/** Tagged "Callback" and not already booked (a booked call needs no call back) */
+export const wantsCallback = (c: LiveCall) => c.callbackTag && c.callType !== "Booked";
+
 export function typeOf(c: LiveCall): CallbackType | null {
   if (c.direction !== "inbound") return null;
-  // The caller asked to be called back (tagged by Broccoli AI), whatever the call type
-  if (c.callbackTag) return "Callback request";
+  // The caller asked to be called back (tagged by Broccoli AI) and the call was not booked
+  if (wantsCallback(c)) return "Callback request";
   // ServiceTitan already decided these are not leads (and hides them), so no call back is owed
   if (c.callType === NOT_A_LEAD) return null;
   // Typed Abandoned but a CSR is on it: the team's report does not count these
@@ -120,7 +124,7 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
   for (const c of calls) {
     if (c.direction === "outbound") {
       add(phoneKey(c.to), { at: c.at, outbound: true, reached: c.durationSec >= REACHED_MIN_SECONDS, by: c.agentName, booked: c.callType === "Booked" });
-    } else if (c.agentName && c.callType !== "Abandoned" && !c.callbackTag) {
+    } else if (c.agentName && c.callType !== "Abandoned" && !wantsCallback(c)) {
       // An answered call that ends with a call back request did not sort anything
       add(phoneKey(c.from), { at: c.at, outbound: false, reached: true, by: c.agentName, booked: c.callType === "Booked" });
     }

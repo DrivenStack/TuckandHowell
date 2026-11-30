@@ -31,7 +31,7 @@ const TYPE_COLOR: Record<CallbackType, string> = {
 const TYPE_INFO: Record<CallbackType, string> = {
   Abandoned: "Callers who hung up before anyone answered. ServiceTitan marks these with the call type Abandoned (calls with an agent on them are left out).",
   Missed: "Inbound calls that no agent answered and that were not marked Abandoned or Not a lead.",
-  "Callback request": "Callers who asked to be called back. Broccoli AI tags these calls \"Callback\" in ServiceTitan.",
+  "Callback request": "Callers who asked to be called back. Broccoli AI tags these calls \"Callback\" in ServiceTitan. Calls that were booked are left out.",
 };
 
 const LEVEL = ["", "var(--level-1)", "var(--level-2)", "var(--level-3)", "var(--level-4)", "var(--level-5)"];

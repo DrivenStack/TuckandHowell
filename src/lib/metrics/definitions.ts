@@ -33,7 +33,7 @@ const defs: Omit<MetricDefinition, "id">[] = [
     name: "Call backs owed",
     explanation: "Inbound calls nobody answered (Abandoned, Missed), plus calls where the caller asked to be called back (tagged Callback by Broccoli AI).",
     formula:
-      "Inbound calls marked Abandoned with no agent on them, plus other inbound calls with no agent, plus inbound calls tagged Callback (calls typed Not a lead are left out)",
+      "Inbound calls marked Abandoned with no agent on them, plus other inbound calls with no agent, plus inbound calls tagged Callback that were not booked (calls typed Not a lead are left out)",
     source: "ServiceTitan",
     format: "count",
     higherIsBetter: false,

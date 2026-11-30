@@ -50,6 +50,10 @@ describe("call backs from ServiceTitan calls", () => {
     expect(them.doneBy).toBe("customer");
   });
 
+  it("a call tagged Callback that was Booked needs no call back", () => {
+    expect(rows([call({ agentName: "Broccoli ", callType: "Booked", callbackTag: true })])).toHaveLength(0);
+  });
+
   it("a call tagged Callback does not close an earlier missed call", () => {
     const r = rows([call({ callType: "Abandoned" }), call({ at: T0 + 5 * MIN, agentName: "Broccoli ", callType: "Excused", callbackTag: true })]);
     expect(r).toHaveLength(2);
