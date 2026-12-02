@@ -34,6 +34,10 @@ export interface Col<T> {
   sortable?: boolean;
   /** How the column appears on phones: as the card title, inside the meta grid, or hidden */
   mobile?: "title" | "meta" | "hidden";
+  /** On phones, take the full card width instead of half (long text) */
+  mobileWide?: boolean;
+  /** Fixed column width on desktop (CSS length). Columns without one share the space left. */
+  width?: string;
   className?: string;
   /** Header tooltip / helper */
   headerExtra?: ReactNode;
@@ -51,6 +55,7 @@ export function DataTable<T extends RowData>({
   caption,
   pageSize,
   animateRows,
+  csvColumns,
 }: {
   rows: T[];
   columns: Col<T>[];
@@ -65,6 +70,8 @@ export function DataTable<T extends RowData>({
   pageSize?: number;
   /** Rows glide to their new position when the order changes (live data) */
   animateRows?: boolean;
+  /** Columns for the CSV export when they differ from the ones shown (more detail) */
+  csvColumns?: Col<T>[];
 }) {
   const reduce = useReducedMotion();
   const motionProps = animateRows && !reduce ? { layout: "position" as const, transition: { type: "spring" as const, stiffness: 380, damping: 34 } } : {};
@@ -103,12 +110,14 @@ export function DataTable<T extends RowData>({
   const byId = new Map(columns.map((c) => [c.id, c]));
   const titleCol = columns.find((c) => c.mobile === "title") ?? columns[0];
   const metaCols = columns.filter((c) => c !== titleCol && c.mobile !== "hidden");
+  // With set widths the table keeps to the page width and long text wraps, instead of scrolling sideways
+  const fixed = columns.some((c) => c.width);
 
   return (
     <div>
       {csvName ? (
         <div className="mb-3 flex justify-end">
-          <CsvButton name={csvName} columns={columns} rows={sortedRows} />
+          <CsvButton name={csvName} columns={csvColumns ?? columns} rows={sortedRows} />
         </div>
       ) : null}
       {!rows.length && empty ? (
@@ -117,7 +126,7 @@ export function DataTable<T extends RowData>({
         <>
           {/* Desktop table */}
           <div className="hidden overflow-x-auto rounded-[var(--radius-panel)] border border-line bg-panel md:block">
-            <table className="w-full border-collapse text-small">
+            <table className={cn("w-full border-collapse text-small", fixed && "table-fixed")}>
               <caption className="sr-only">{caption}</caption>
               <thead>
                 {table.getHeaderGroups().map((hg) => (
@@ -130,6 +139,7 @@ export function DataTable<T extends RowData>({
                         <th
                           key={h.id}
                           scope="col"
+                          style={col.width ? { width: col.width } : undefined}
                           aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}
                           className={cn(
                             "h-11 px-3 text-left align-middle text-caption font-medium whitespace-nowrap text-muted-foreground first:pl-5 last:pr-5",
@@ -176,7 +186,7 @@ export function DataTable<T extends RowData>({
                     )}
                   >
                     {columns.map((c, ci) => (
-                      <td key={c.id} className={cn("h-14 px-3 align-middle first:pl-5 last:pr-5", c.align === "right" && "num text-right", c.className)}>
+                      <td key={c.id} className={cn("h-14 px-3 py-2.5 align-middle break-words first:pl-5 last:pr-5", c.align === "right" && "num text-right", c.className)}>
                         {ci === 0 && onRowClick ? (
                           <button
                             type="button"
@@ -209,7 +219,7 @@ export function DataTable<T extends RowData>({
                   <div className="text-body font-medium">{titleCol.cell ? titleCol.cell(r) : titleCol.value(r)}</div>
                   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
                     {metaCols.map((c) => (
-                      <div key={c.id} className="min-w-0">
+                      <div key={c.id} className={cn("min-w-0", c.mobileWide && "col-span-2")}>
                         <dt className="text-caption text-muted-foreground">{c.header}</dt>
                         <dd className={cn("text-small", c.align === "right" && "num")}>{c.cell ? c.cell(r) : c.value(r)}</dd>
                       </div>

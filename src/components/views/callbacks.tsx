@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Check, ListChecks, Minus, PhoneForwarded, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, ListChecks, PhoneForwarded, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
 import { CALLBACK_TYPES, firstName, REACHED_MIN_SECONDS, RETURN_WINDOW_MS, type CallbackRow, type CallbackType } from "@/lib/callbacks/live";
 import { fmtElapsed, fmtInt } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
@@ -14,7 +14,6 @@ import { DataTable, type Col } from "@/components/common/data-table";
 import { DateRangePicker, EmptyState, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primitives";
 
 const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
   Abandoned: { icon: PhoneOff, hint: "The caller hung up before anyone answered (ServiceTitan call type: Abandoned)" },
@@ -163,115 +162,72 @@ function Callbacks({
   rows.sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || b.at - a.at);
 
   const columns: Col<CallbackRow>[] = [
-    { id: "date", header: "Call date", value: (r) => r.at, cell: (r) => <span className="num whitespace-nowrap" title={fmt(r.at, "EEEE, MMMM d, yyyy")}>{fmt(r.at, "MMM d")}</span> },
-    { id: "time", header: "Time", value: (r) => Number(fmt(r.at, "HHmm")), cell: (r) => <span className="num whitespace-nowrap">{fmtTime(r.at)}</span> },
     {
-      id: "type",
-      header: "Type",
-      value: (r) => r.type,
-      cell: (r) => {
-        const m = TYPE_META[r.type];
-        return (
-          <span title={m.hint} className="inline-flex h-6 items-center gap-1 rounded-full bg-subtle px-2 text-caption font-medium whitespace-nowrap">
-            <m.icon className="size-3.5 text-muted-foreground" aria-hidden />
-            {r.type}
-          </span>
-        );
-      },
-    },
-    { id: "phone", header: "Caller phone", value: (r) => r.phone, cell: (r) => <span className="num whitespace-nowrap">{r.phone}</span> },
-    {
-      id: "name",
-      header: "Customer name",
-      mobile: "title",
-      value: (r) => r.customerName,
-      cell: (r) => <span className={cn("font-medium whitespace-nowrap", r.customerName === "Unknown caller" && "font-normal text-muted-foreground")}>{r.customerName}</span>,
-    },
-    {
-      id: "assigned",
-      header: "Assigned to",
-      sortable: false,
-      value: () => "",
-      cell: () => (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span tabIndex={0} className="cursor-help whitespace-nowrap text-muted-foreground underline decoration-line-strong decoration-dotted underline-offset-4">
-              Not recorded
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>ServiceTitan does not record whose line rang when nobody picked up. Connecting Dialpad will fill this in.</TooltipContent>
-        </Tooltip>
-      ),
-    },
-    {
-      id: "length",
-      header: "Length (sec)",
-      align: "right",
-      value: (r) => r.lengthSec,
+      id: "when",
+      header: "When",
+      width: "5.75rem",
+      value: (r) => r.at,
       cell: (r) => (
-        <span className="inline-flex items-center gap-1">
-          {r.voicemail ? <Voicemail className="size-3.5 text-muted-foreground" aria-label="Left a voicemail" /> : null}
-          {fmtInt(r.lengthSec)}
+        <span className="num flex flex-col leading-tight" title={fmt(r.at, "EEEE, MMMM d, yyyy")}>
+          <span className="font-medium whitespace-nowrap">{fmt(r.at, "MMM d")}</span>
+          <span className="mt-0.5 text-caption whitespace-nowrap text-muted-foreground">{fmtTime(r.at)}</span>
         </span>
       ),
     },
-    { id: "attempts", header: "Attempt", align: "right", value: (r) => r.attempts, cell: (r) => fmtInt(r.attempts) },
     {
-      id: "reached",
-      header: "Reached CSR?",
-      value: (r) => (r.reachedCsr ? 1 : 0),
-      cell: (r) =>
-        r.reachedCsr ? (
-          <span className="inline-flex items-center gap-1 font-medium text-success">
-            <Check className="size-4" aria-hidden />
-            Yes
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <Minus className="size-4" aria-hidden />
-            No
-          </span>
-        ),
+      id: "caller",
+      header: "Caller",
+      width: "12rem",
+      mobile: "title",
+      value: (r) => r.customerName,
+      cell: (r) => <CallerCell r={r} />,
+    },
+    {
+      id: "note",
+      header: "What happened",
+      mobileWide: true,
+      value: (r) => r.note ?? "",
+      cell: (r) => <NoteCell note={r.note} />,
     },
     {
       id: "action",
       header: "Action needed",
+      width: "11.5rem",
       // Open calls first, longest wait first; then done calls, slowest call back first
       value: (r) => (isDone(r) ? 1e13 + (r.calledBackAt ? r.calledBackAt - r.at : 0) : -(now - r.at)),
-      cell: (r) =>
-        isDone(r) ? (
-          r.calledBackAt && r.doneBy === "customer" ? (
-            <span
-              className="flex flex-col leading-tight"
-              title={`Nobody called this customer back. They called us again ${fmtElapsed(r.calledBackAt - r.at)} later${r.calledBackBy ? ` and ${firstName(r.calledBackBy)} answered` : " and a CSR answered"}, so it is sorted.`}
-            >
-              <span className="whitespace-nowrap text-muted-foreground">None, customer called us</span>
-              <span className="num mt-0.5 text-caption whitespace-nowrap text-muted-foreground">
-                No call from us · after {fmtElapsed(r.calledBackAt - r.at)}
+      cell: (r) => (
+        <span className="flex flex-col items-start gap-0.5 leading-tight">
+          {isDone(r) ? (
+            r.calledBackAt && r.doneBy === "customer" ? (
+              <span
+                className="flex flex-col gap-0.5"
+                title={`Nobody called this customer back. They called us again ${fmtElapsed(r.calledBackAt - r.at)} later${r.calledBackBy ? ` and ${firstName(r.calledBackBy)} answered` : " and a CSR answered"}, so it is sorted.`}
+              >
+                <span className="text-muted-foreground">None, customer called us</span>
+                <span className="num text-caption text-muted-foreground">No call from us · after {fmtElapsed(r.calledBackAt - r.at)}</span>
               </span>
-            </span>
+            ) : (
+              <>
+                <span className="text-muted-foreground">None{r.calledBackAt && r.calledBackBy ? `, called by ${firstName(r.calledBackBy)}` : ""}</span>
+                <span className="num text-caption text-muted-foreground">{r.calledBackAt ? `Called back after ${fmtElapsed(r.calledBackAt - r.at)}` : "Ticked done by hand"}</span>
+              </>
+            )
           ) : (
-            <span className="flex flex-col leading-tight">
-              <span className="whitespace-nowrap text-muted-foreground">
-                None{r.calledBackAt && r.calledBackBy ? `, called by ${firstName(r.calledBackBy)}` : ""}
+            <>
+              <span className="inline-flex h-6 items-center rounded-full bg-alarm-tint px-2.5 text-caption font-medium whitespace-nowrap text-alarm">Call back</span>
+              <span className="num mt-0.5 text-caption font-medium text-alarm" aria-live="off">
+                Waiting {fmtElapsed(now - r.at)}
               </span>
-              <span className="num mt-0.5 text-caption whitespace-nowrap text-muted-foreground">
-                {r.calledBackAt ? `Called back after ${fmtElapsed(r.calledBackAt - r.at)}` : "Ticked done by hand"}
-              </span>
-            </span>
-          )
-        ) : (
-          <span className="flex flex-col items-start leading-tight">
-            <span className="inline-flex h-6 items-center rounded-full bg-alarm-tint px-2.5 text-caption font-medium whitespace-nowrap text-alarm">Call back</span>
-            <span className="num mt-1 text-caption font-medium whitespace-nowrap text-alarm" aria-live="off">
-              Waiting {fmtElapsed(now - r.at)}
-            </span>
-          </span>
-        ),
+            </>
+          )}
+          <Progress r={r} />
+        </span>
+      ),
     },
     {
       id: "done",
       header: "Done?",
+      width: "4.75rem",
       sortable: false,
       value: (r) => (isDone(r) ? 1 : 0),
       cell: (r) => (
@@ -286,6 +242,28 @@ function Callbacks({
         </label>
       ),
     },
+  ];
+
+  // The CSV keeps one column per detail, for spreadsheets
+  const csvColumns: Col<CallbackRow>[] = [
+    { id: "date", header: "Call date", value: (r) => fmt(r.at, "yyyy-MM-dd") },
+    { id: "time", header: "Time", value: (r) => fmtTime(r.at) },
+    { id: "type", header: "Type", value: (r) => r.type },
+    { id: "phone", header: "Caller phone", value: (r) => r.phone },
+    { id: "name", header: "Customer name", value: (r) => r.customerName },
+    { id: "note", header: "What happened", value: (r) => r.note ?? "" },
+    { id: "length", header: "Length (sec)", value: (r) => r.lengthSec },
+    { id: "voicemail", header: "Voicemail", value: (r) => (r.voicemail ? "Yes" : "No") },
+    { id: "attempts", header: "Attempt", value: (r) => r.attempts },
+    { id: "reached", header: "Reached CSR?", value: (r) => (r.reachedCsr ? "Yes" : "No") },
+    {
+      id: "action",
+      header: "Action needed",
+      value: (r) => (isDone(r) ? (r.doneBy === "customer" ? "None, customer called us" : "None") : "Call back"),
+    },
+    { id: "by", header: "Called back by", value: (r) => r.calledBackBy ?? "" },
+    { id: "after", header: "Called back after", value: (r) => (r.calledBackAt ? fmtElapsed(r.calledBackAt - r.at) : "") },
+    { id: "done", header: "Done?", value: (r) => (isDone(r) ? "Yes" : "No") },
   ];
 
   const statusTabs: { id: Status; label: string; count: number }[] = [
@@ -362,6 +340,7 @@ function Callbacks({
         caption="Call backs owed"
         rows={rows}
         columns={columns}
+        csvColumns={csvColumns}
         rowKey={(r) => r.id}
         animateRows
         pageSize={25}
@@ -378,9 +357,80 @@ function Callbacks({
         Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI tagged &quot;Callback&quot; because the caller asked to be called back (booked calls are left out). Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
         outbound call to the caller&apos;s number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days; it marks the row done. If nobody calls back but the caller calls us
         again later and a CSR answers, the row is done too, marked &quot;no call back from us&quot;.
-        Attempt counts our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.
+        Attempts count our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.
+        What happened is the call&apos;s Call Memo in ServiceTitan (Broccoli AI&apos;s summary or the CSR&apos;s note), or its call reason when there is no memo;
+        ServiceTitan&apos;s automatic job notes such as &quot;Booked&quot; or &quot;Added note&quot; are left out. Whose line rang is not recorded in ServiceTitan when
+        nobody picks up; Dialpad can add it once connected.
       </p>
       <SourceNote source="ServiceTitan, live" className="mt-2" />
     </>
   );
+}
+
+/** Name, phone, call type and how long the call lasted, stacked so the row stays narrow */
+function CallerCell({ r }: { r: CallbackRow }) {
+  const m = TYPE_META[r.type];
+  const unknown = r.customerName === "Unknown caller";
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1 leading-tight">
+      <span className={cn("max-w-full truncate font-medium", unknown && "font-normal text-muted-foreground")} title={r.customerName}>
+        {r.customerName}
+      </span>
+      <span className="num text-caption whitespace-nowrap text-muted-foreground">{r.phone}</span>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span title={m.hint} className="inline-flex h-6 items-center gap-1 rounded-full bg-subtle px-2 text-caption font-medium whitespace-nowrap text-ink">
+          <m.icon className="size-3.5 text-muted-foreground" aria-hidden />
+          {r.type}
+        </span>
+        <span
+          className="num inline-flex items-center gap-1 text-caption whitespace-nowrap text-muted-foreground"
+          title={`The call lasted ${r.lengthSec} seconds${r.voicemail ? " and the caller left a voicemail" : ""}`}
+        >
+          {r.voicemail ? <Voicemail className="size-3.5" aria-label="Left a voicemail" /> : null}
+          {fmtInt(r.lengthSec)} sec
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** The call memo from ServiceTitan. Long ones show three lines, with a button for the rest. */
+function NoteCell({ note }: { note: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (!note) return <span className="text-caption text-muted-foreground">No memo</span>;
+  const long = note.length > 150;
+  return (
+    <span className="block leading-snug">
+      <span className={cn("block", long && !open && "line-clamp-3")} title={long && !open ? note : undefined}>
+        {note}
+      </span>
+      {long ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(!open);
+          }}
+          className="mt-1 text-caption font-medium text-muted-foreground underline decoration-line-strong underline-offset-4 hover:text-ink"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+/** Our attempts so far and whether anyone reached the customer */
+function Progress({ r }: { r: CallbackRow }) {
+  const tries = r.attempts ? `${r.attempts} ${r.attempts === 1 ? "attempt" : "attempts"}` : "";
+  if (r.reachedCsr)
+    return (
+      <span className="mt-1 inline-flex items-center gap-1 text-caption font-medium text-success">
+        <Check className="size-3.5" aria-hidden />
+        Reached CSR{tries ? ` · ${tries}` : ""}
+      </span>
+    );
+  if (tries) return <span className="num mt-1 text-caption text-muted-foreground">{tries}, not reached</span>;
+  return null;
 }

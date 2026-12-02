@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nyTime } from "@/lib/time";
-import { buildCallbackRows, formatPhone, summarize, type LiveCall } from "./live";
+import { buildCallbackRows, callNote, formatPhone, summarize, type LiveCall } from "./live";
 
 const T0 = nyTime(2026, 11, 23, 10, 0); // 10:00 am New York, open hours
 const MIN = 60_000;
@@ -139,6 +139,15 @@ describe("call backs from ServiceTitan calls", () => {
       night + MIN,
     );
     expect(r.returnMs).toBe(20 * MIN);
+  });
+
+  it("the note comes from the call memo, without Broccoli's dash and ServiceTitan's system text", () => {
+    const [r] = rows([call({ memo: "-Caller did not schedule an appointment and requested a callback.", reason: "MISC" })]);
+    expect(r.note).toBe("Caller did not schedule an appointment and requested a callback.");
+    expect(callNote({ memo: "Booked", reason: " MISC " })).toBe("MISC");
+    expect(callNote({ memo: "Updated JobAppointments related to job" })).toBeNull();
+    expect(callNote({ memo: "Customer wants a quote\nAdded note"})).toBe("Customer wants a quote");
+    expect(callNote({})).toBeNull();
   });
 
   it("summary and phone formatting", () => {

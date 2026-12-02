@@ -42,6 +42,7 @@ npm run build      # production build
 
 - The browser never sees the credentials. It calls the app's own endpoint, `GET /api/callbacks?from=<ms>&to=<ms>`, which talks to ServiceTitan on the server.
 - The server signs in with the client credentials (token cached until it expires) and keeps an in-memory copy of the calls. The first request for a date range downloads every call in it. After that, each sync asks ServiceTitan only for calls **modified since the last sync** (`modifiedOnOrAfter`), at most every 8 seconds, so it is fast and light.
+- Call memos come from ServiceTitan's calls export (the only API that has them). It is read from the start of the date range once, then continued from its own bookmark, so each sync only gets memos added or changed since. If it fails, calls still load and memos catch up on the next sync.
 - The Callbacks and Stats pages ask the endpoint every **15 seconds** (and right away when the tab becomes visible again). A new abandoned or missed call, or a call back, shows up within about 15 seconds, with a notification.
 - ServiceTitan does not push call events, so this is polling. For instant updates, ServiceTitan webhooks or Dialpad events could replace it later without changing the pages.
 
@@ -60,11 +61,14 @@ All in `src/lib/callbacks/live.ts`, tested in `live.test.ts`:
 | Attempt | Our outbound calls to that number, up to the one that reached them |
 | Reached CSR? | A call back of 20 seconds or more, or the caller reaching a CSR |
 | Callback speed | From the missed call to the first call back. Overnight calls are timed from 7 am. |
+| What happened | The call's **Call Memo** in ServiceTitan (Broccoli AI's summary or the CSR's note). ServiceTitan's automatic job notes ("Booked", "Added note"...) are left out; with no memo, the call reason is shown. |
 | Done? | Ticked automatically by a call back. You can tick or untick it by hand; the choice is saved in this browser. |
 
 Phone numbers are matched on their last 10 digits, so `+18645550101` and `(864) 555-0101` are the same caller.
 
-**Assigned to** shows "Not recorded": ServiceTitan does not record whose line rang when nobody picked up. Dialpad has that, and can fill the column once it is connected.
+The table fits the page with no sideways scrolling: When, Caller (name, phone, type, length), What happened, Action needed (with attempts and whether a CSR reached them) and Done?. **Export to CSV** still gives one column per detail.
+
+ServiceTitan does not record whose line rang when nobody picked up. Dialpad has that, and can add an "Assigned to" column once it is connected.
 
 ## Folder structure
 

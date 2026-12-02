@@ -30,6 +30,10 @@ export interface LiveCall {
   active: boolean;
   /** ServiceTitan tag "Callback" on the call (added by Broccoli AI when the caller asks for a call back) */
   callbackTag: boolean;
+  /** ServiceTitan Call Memo: Broccoli AI's summary, or the CSR's note */
+  memo?: string | null;
+  /** ServiceTitan call reason, when the CSR picked one */
+  reason?: string | null;
 }
 
 export type CallbackType = "Abandoned" | "Missed" | "Callback request";
@@ -70,6 +74,8 @@ export interface CallbackRow {
   action: ActionNeeded;
   /** Done by the data (called back, reached, or booked), before any manual tick */
   doneByData: boolean;
+  /** What happened on the call, from its Call Memo (or its call reason). Null when nothing was noted. */
+  note: string | null;
 }
 
 export const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-10);
@@ -84,6 +90,23 @@ export function firstName(name: string): string {
   const n = name.trim();
   if (n.includes(",")) return n.split(",")[1].trim().split(/\s+/)[0] || n;
   return n.split(/\s+/)[0];
+}
+
+/** Memos ServiceTitan writes by itself when a CSR works on a job: they say nothing about the call */
+const SYSTEM_MEMO =
+  /^(added note|booked|job (recalled|canceled|cancelled|edited)|dispatched technician\(s\)|updated jobappointments?( related to job)?|created jobappointment\(s\))\.?$/i;
+
+/** A short, readable "what happened" for a call: its memo (without Broccoli's leading "-"), else its reason */
+export function callNote(c: Pick<LiveCall, "memo" | "reason">): string | null {
+  const memo = (c.memo ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^-+\s*/, ""))
+    .filter((l) => l && !SYSTEM_MEMO.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (memo) return memo;
+  return c.reason?.trim() || null;
 }
 
 /** ServiceTitan's call type for calls that are not leads (spam, vendors, wrong numbers...) */
@@ -177,6 +200,7 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
       booked,
       action: done ? "None" : "Call back",
       doneByData: done,
+      note: callNote(c),
     });
   }
   return rows.sort((a, b) => b.at - a.at);
