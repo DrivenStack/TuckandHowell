@@ -61,6 +61,7 @@ All in `src/lib/callbacks/live.ts`, tested in `live.test.ts`:
 | Attempt | Our outbound calls to that number, up to the one that reached them |
 | Reached CSR? | A call back of 20 seconds or more, or the caller reaching a CSR |
 | Callback speed | From the missed call to the first call back. Overnight calls are timed from 7 am. |
+| Picked up by | Who answered the call: **Broccoli AI** (agent "Broccoli" in ServiceTitan), a **CSR** (with their name), or **nobody**. Shown above the memo, and in the CSV. |
 | What happened | The call's **Call Memo** in ServiceTitan (Broccoli AI's summary or the CSR's note). ServiceTitan's automatic job notes ("Booked", "Added note"...) are left out; with no memo, the call reason is shown. |
 | Done? | Ticked automatically by a call back. You can tick or untick it by hand; the choice is saved in this browser. |
 

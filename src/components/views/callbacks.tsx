@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Check, ListChecks, PhoneForwarded, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
-import { CALLBACK_TYPES, firstName, REACHED_MIN_SECONDS, RETURN_WINDOW_MS, type CallbackRow, type CallbackType } from "@/lib/callbacks/live";
+import { AlertTriangle, Bot, Check, Headset, ListChecks, PhoneForwarded, UserX, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
+import { agentLabel, CALLBACK_TYPES, REACHED_MIN_SECONDS, RETURN_WINDOW_MS, type CallbackRow, type CallbackType } from "@/lib/callbacks/live";
 import { fmtElapsed, fmtInt } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
 import { fmt, fmtTime } from "@/lib/time";
@@ -128,8 +128,8 @@ function Callbacks({
     for (const id of justDone.slice(0, 3)) {
       const r = byId.get(id);
       if (!r) continue;
-      if (r.doneBy === "customer") toast.success(`Done: ${r.customerName} called us back${r.calledBackBy ? `, ${firstName(r.calledBackBy)} answered` : ""}`);
-      else toast.success(`Done: ${r.customerName} was called back${r.calledBackBy ? ` by ${firstName(r.calledBackBy)}` : ""}`);
+      if (r.doneBy === "customer") toast.success(`Done: ${r.customerName} called us back${r.calledBackBy ? `, ${agentLabel(r.calledBackBy)} answered` : ""}`);
+      else toast.success(`Done: ${r.customerName} was called back${r.calledBackBy ? ` by ${agentLabel(r.calledBackBy)}` : ""}`);
     }
     for (const id of justAdded.slice(0, 3)) {
       const r = byId.get(id);
@@ -155,7 +155,13 @@ function Callbacks({
     if (type !== "all" && r.type !== type) return false;
     if (status === "open" && isDone(r)) return false;
     if (status === "done" && !isDone(r)) return false;
-    if (q && !r.customerName.toLowerCase().includes(q) && !(qDigits.length >= 3 && r.phone.replace(/\D/g, "").includes(qDigits))) return false;
+    if (
+      q &&
+      !r.customerName.toLowerCase().includes(q) &&
+      !r.pickedUpBy.toLowerCase().includes(q) &&
+      !(qDigits.length >= 3 && r.phone.replace(/\D/g, "").includes(qDigits))
+    )
+      return false;
     return true;
   });
   // Open calls on top (newest first), done calls below them
@@ -187,7 +193,7 @@ function Callbacks({
       header: "What happened",
       mobileWide: true,
       value: (r) => r.note ?? "",
-      cell: (r) => <NoteCell note={r.note} />,
+      cell: (r) => <WhatHappenedCell r={r} />,
     },
     {
       id: "action",
@@ -201,14 +207,14 @@ function Callbacks({
             r.calledBackAt && r.doneBy === "customer" ? (
               <span
                 className="flex flex-col gap-0.5"
-                title={`Nobody called this customer back. They called us again ${fmtElapsed(r.calledBackAt - r.at)} later${r.calledBackBy ? ` and ${firstName(r.calledBackBy)} answered` : " and a CSR answered"}, so it is sorted.`}
+                title={`Nobody called this customer back. They called us again ${fmtElapsed(r.calledBackAt - r.at)} later${r.calledBackBy ? ` and ${agentLabel(r.calledBackBy)} answered` : " and a CSR answered"}, so it is sorted.`}
               >
                 <span className="text-muted-foreground">None, customer called us</span>
                 <span className="num text-caption text-muted-foreground">No call from us · after {fmtElapsed(r.calledBackAt - r.at)}</span>
               </span>
             ) : (
               <>
-                <span className="text-muted-foreground">None{r.calledBackAt && r.calledBackBy ? `, called by ${firstName(r.calledBackBy)}` : ""}</span>
+                <span className="text-muted-foreground">None{r.calledBackAt && r.calledBackBy ? `, called by ${agentLabel(r.calledBackBy)}` : ""}</span>
                 <span className="num text-caption text-muted-foreground">{r.calledBackAt ? `Called back after ${fmtElapsed(r.calledBackAt - r.at)}` : "Ticked done by hand"}</span>
               </>
             )
@@ -252,6 +258,7 @@ function Callbacks({
     { id: "phone", header: "Caller phone", value: (r) => r.phone },
     { id: "name", header: "Customer name", value: (r) => r.customerName },
     { id: "note", header: "What happened", value: (r) => r.note ?? "" },
+    { id: "picked", header: "Picked up by", value: (r) => (r.pickedUpBy === "CSR" && r.pickedUpByName ? `CSR (${r.pickedUpByName})` : r.pickedUpBy) },
     { id: "length", header: "Length (sec)", value: (r) => r.lengthSec },
     { id: "voicemail", header: "Voicemail", value: (r) => (r.voicemail ? "Yes" : "No") },
     { id: "attempts", header: "Attempt", value: (r) => r.attempts },
@@ -261,7 +268,7 @@ function Callbacks({
       header: "Action needed",
       value: (r) => (isDone(r) ? (r.doneBy === "customer" ? "None, customer called us" : "None") : "Call back"),
     },
-    { id: "by", header: "Called back by", value: (r) => r.calledBackBy ?? "" },
+    { id: "by", header: "Called back by", value: (r) => (r.calledBackBy ? r.calledBackBy.trim() : "") },
     { id: "after", header: "Called back after", value: (r) => (r.calledBackAt ? fmtElapsed(r.calledBackAt - r.at) : "") },
     { id: "done", header: "Done?", value: (r) => (isDone(r) ? "Yes" : "No") },
   ];
@@ -358,7 +365,7 @@ function Callbacks({
         outbound call to the caller&apos;s number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days; it marks the row done. If nobody calls back but the caller calls us
         again later and a CSR answers, the row is done too, marked &quot;no call back from us&quot;.
         Attempts count our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.
-        What happened is the call&apos;s Call Memo in ServiceTitan (Broccoli AI&apos;s summary or the CSR&apos;s note), or its call reason when there is no memo;
+        Picked up by shows who answered the call: Broccoli AI (the agent &quot;Broccoli&quot; in ServiceTitan), a CSR, or nobody. What happened is the call&apos;s Call Memo in ServiceTitan (Broccoli AI&apos;s summary or the CSR&apos;s note), or its call reason when there is no memo;
         ServiceTitan&apos;s automatic job notes such as &quot;Booked&quot; or &quot;Added note&quot; are left out. Whose line rang is not recorded in ServiceTitan when
         nobody picks up; Dialpad can add it once connected.
       </p>
@@ -390,6 +397,27 @@ function CallerCell({ r }: { r: CallbackRow }) {
           {fmtInt(r.lengthSec)} sec
         </span>
       </span>
+    </span>
+  );
+}
+
+const PICKED_UP: Record<CallbackRow["pickedUpBy"], { icon: LucideIcon; className: string; hint: string }> = {
+  "Broccoli AI": { icon: Bot, className: "bg-cool-tint text-ink", hint: "Broccoli AI answered this call (agent \"Broccoli\" in ServiceTitan)" },
+  CSR: { icon: Headset, className: "bg-subtle text-ink", hint: "A CSR answered this call" },
+  Nobody: { icon: UserX, className: "bg-subtle text-muted-foreground", hint: "Nobody answered this call" },
+};
+
+/** Who picked up the call (Broccoli AI, a CSR, or nobody), then the memo */
+function WhatHappenedCell({ r }: { r: CallbackRow }) {
+  const p = PICKED_UP[r.pickedUpBy];
+  const label = r.pickedUpBy === "CSR" ? (r.pickedUpByName ? `CSR · ${agentLabel(r.pickedUpByName)}` : "CSR") : r.pickedUpBy === "Nobody" ? "Not picked up" : "Broccoli AI";
+  return (
+    <span className="flex flex-col items-start gap-1.5">
+      <span title={p.hint} className={cn("inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2 text-caption font-medium whitespace-nowrap", p.className)}>
+        <p.icon className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{r.pickedUpBy === "Nobody" ? label : `Picked up by ${label}`}</span>
+      </span>
+      <NoteCell note={r.note} />
     </span>
   );
 }

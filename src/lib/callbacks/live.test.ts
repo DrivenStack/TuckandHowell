@@ -150,6 +150,18 @@ describe("call backs from ServiceTitan calls", () => {
     expect(callNote({})).toBeNull();
   });
 
+  it("shows who picked up the call: Broccoli AI, a CSR, or nobody", () => {
+    const r = rows([
+      call({ agentName: "Broccoli ", callType: "Excused", callbackTag: true }),
+      call({ from: "8645550202" }),
+      call({ from: "8645550303", agentName: "Small, Lexa", callType: "Unbooked", callbackTag: true }),
+    ]);
+    const by = Object.fromEntries(r.map((x) => [x.phone, [x.pickedUpBy, x.pickedUpByName]]));
+    expect(by["(864) 555-0101"]).toEqual(["Broccoli AI", null]);
+    expect(by["(864) 555-0202"]).toEqual(["Nobody", null]);
+    expect(by["(864) 555-0303"]).toEqual(["CSR", "Small, Lexa"]);
+  });
+
   it("summary and phone formatting", () => {
     const r = rows([call({}), call({ from: "8645550202" }), call({ direction: "outbound", at: T0 + MIN, to: "8645550101", agentName: "A" })]);
     expect(summarize(r)).toEqual({ total: 2, calledBack: 1, stillOpen: 1, rate: 0.5 });
@@ -172,5 +184,8 @@ describe("elapsed time wording", () => {
     expect(firstName("Small, Lexa")).toBe("Lexa");
     expect(firstName("Kielah Bersano")).toBe("Kielah");
     expect(firstName("Hicks, Jesse - OFFICE")).toBe("Jesse");
+    const { agentLabel } = await import("./live");
+    expect(agentLabel("Broccoli ")).toBe("Broccoli AI");
+    expect(agentLabel("Small, Lexa")).toBe("Lexa");
   });
 });

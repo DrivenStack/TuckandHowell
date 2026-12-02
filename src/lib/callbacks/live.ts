@@ -76,6 +76,10 @@ export interface CallbackRow {
   doneByData: boolean;
   /** What happened on the call, from its Call Memo (or its call reason). Null when nothing was noted. */
   note: string | null;
+  /** Who answered this call */
+  pickedUpBy: PickedUpBy;
+  /** The CSR who answered it (null for Broccoli AI or nobody) */
+  pickedUpByName: string | null;
 }
 
 export const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-10);
@@ -84,6 +88,21 @@ export function formatPhone(p: string): string {
   const d = phoneKey(p);
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p || "Unknown number";
 }
+
+/** Broccoli AI answers calls as an agent named "Broccoli" in ServiceTitan */
+const AI_AGENT = /^broccoli\b/i;
+export const isAiAgent = (name: string | null | undefined) => !!name && AI_AGENT.test(name.trim());
+
+/** Who answered the call: Broccoli AI, a person (CSR), or nobody */
+export type PickedUpBy = "Broccoli AI" | "CSR" | "Nobody";
+
+export function pickedUpBy(agentName: string | null): PickedUpBy {
+  if (!agentName) return "Nobody";
+  return isAiAgent(agentName) ? "Broccoli AI" : "CSR";
+}
+
+/** Name to show for an agent: "Broccoli AI", or a CSR's first name */
+export const agentLabel = (name: string) => (isAiAgent(name) ? "Broccoli AI" : firstName(name));
 
 /** "Small, Lexa" -> "Lexa", "Kielah Bersano" -> "Kielah" */
 export function firstName(name: string): string {
@@ -201,6 +220,8 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
       action: done ? "None" : "Call back",
       doneByData: done,
       note: callNote(c),
+      pickedUpBy: pickedUpBy(c.agentName),
+      pickedUpByName: c.agentName && !isAiAgent(c.agentName) ? c.agentName.trim() : null,
     });
   }
   return rows.sort((a, b) => b.at - a.at);
