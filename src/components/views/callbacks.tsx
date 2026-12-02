@@ -33,7 +33,7 @@ export function CallbacksView() {
     <div>
       <PageHeader
         title="Callbacks"
-        description="Every missed or abandoned call and every call back request, live from ServiceTitan. Open calls stay on top; once someone calls back, the row turns done and moves down."
+        description="Every missed or abandoned call and every call back request, live from ServiceTitan. Callback needed shows the calls nobody has called back yet; once someone calls back, the row turns done and leaves the list. Choose All to see every call."
         actions={
           <DateRangePicker
             value={preset}
@@ -109,7 +109,7 @@ function Callbacks({
   const overrides = useAppStore((s) => s.doneOverrides);
   const setDone = useAppStore((s) => s.setDone);
   const [type, setType] = useState<CallbackType | "all">("all");
-  const [status, setStatus] = useState<Status>("all");
+  const [status, setStatus] = useState<Status>("open");
   const [query, setQuery] = useState("");
   const isDone = (r: CallbackRow) => overrides[String(r.callId)] ?? r.doneByData;
 
@@ -273,9 +273,12 @@ function Callbacks({
     { id: "done", header: "Done?", value: (r) => (isDone(r) ? "Yes" : "No") },
   ];
 
+  // Nothing left to call back (and no search or type filter is hiding anything)
+  const allHandled = all.length > 0 && status === "open" && open === 0 && !q && type === "all";
+
   const statusTabs: { id: Status; label: string; count: number }[] = [
+    { id: "open", label: "Callback needed", count: open },
     { id: "all", label: "All", count: all.length },
-    { id: "open", label: "Needs action", count: open },
     { id: "done", label: "Done", count: all.length - open },
   ];
 
@@ -286,7 +289,7 @@ function Callbacks({
       <section aria-label="Summary" className="mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-hero)] border border-line bg-panel sm:grid-cols-4">
         {[
           { label: "Call backs owed", value: all.length, sub: rangeLabel, tone: undefined },
-          { label: "Needs action", value: open, sub: open ? "Nobody has called back yet" : "All handled", tone: open ? "text-alarm" : undefined },
+          { label: "Callback needed", value: open, sub: open ? "Nobody has called back yet" : "All handled", tone: open ? "text-alarm" : undefined },
           { label: "Reached a CSR", value: reached, sub: `Spoke ${REACHED_MIN_SECONDS} sec or more, or called in`, tone: undefined },
           { label: "Done", value: all.length - open, sub: "Called back, customer called us, or ticked by hand", tone: undefined },
         ].map((c, i) => (
@@ -354,8 +357,16 @@ function Callbacks({
         csvName={`callbacks-${preset}`}
         rowClassName={(r) => (done.has(r.id) ? "bg-success-tint" : added.has(r.id) ? "bg-cool-tint" : !isDone(r) ? "bg-alarm-tint/40" : undefined)}
         empty={
-          <EmptyState icon={ListChecks} title={all.length ? "No calls match" : "No call backs owed in this period"} className="rounded-[var(--radius-panel)] border border-dashed border-line-strong">
-            {all.length ? "Try another type, status or date range, or clear the search." : "New ones will appear here within 15 seconds of reaching ServiceTitan."}
+          <EmptyState
+            icon={ListChecks}
+            title={allHandled ? "No call backs needed right now" : all.length ? "No calls match" : "No call backs owed in this period"}
+            className="rounded-[var(--radius-panel)] border border-dashed border-line-strong"
+          >
+            {allHandled
+              ? "Every call in this period has been handled. Choose All to see them."
+              : all.length
+                ? "Try another type, status or date range, or clear the search."
+                : "New ones will appear here within 15 seconds of reaching ServiceTitan."}
           </EmptyState>
         }
       />

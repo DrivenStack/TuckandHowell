@@ -2,8 +2,8 @@
 
 A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
 
-- **Stats:** every missed and abandoned call in one donut chart by type. Click a slice to see its share, how fast we called back, who called back, a trend line and the calls in it.
-- **Callbacks:** a live table of every missed and abandoned call. Open calls stay on top; when someone calls the customer back, the row turns done and moves down. New calls appear on their own.
+- **Stats** (hidden for now; set `SHOW_STATS = true` in `src/components/layout/nav.ts` to bring it back. While hidden, `/` opens Callbacks): every missed and abandoned call in one donut chart by type. Click a slice to see its share, how fast we called back, who called back, a trend line and the calls in it.
+- **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own.
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
 

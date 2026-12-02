@@ -11,7 +11,7 @@ import { useLiveStore } from "@/store/live";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primitives";
-import { isActive, NAV } from "./nav";
+import { HOME, isActive, NAV } from "./nav";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -35,7 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Wordmark({ className }: { className?: string }) {
   return (
-    <Link href="/" className={cn("flex flex-col leading-none outline-none", className)} aria-label="Tuck & Howell Call Center, home">
+    <Link href={HOME} className={cn("flex flex-col leading-none outline-none", className)} aria-label="Tuck & Howell Call Center, home">
       <span className="text-[1.0625rem] font-semibold tracking-[-0.01em] whitespace-nowrap">Tuck &amp; Howell</span>
       <span className="mt-1 text-caption opacity-70">Call Center</span>
     </Link>
@@ -95,28 +95,30 @@ function Header({ pathname }: { pathname: string }) {
         <Freshness />
         <ThemeToggle />
       </div>
-      {/* Tabs on phones and tablets: a full-width switch under the header */}
-      <nav aria-label="Main" className="px-4 pb-3 sm:px-6 lg:hidden">
-        <div className="grid grid-cols-2 gap-1 rounded-[12px] bg-subtle p-1">
-          {NAV.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-10 items-center justify-center gap-1.5 rounded-[9px] px-1 text-[0.8125rem] font-medium whitespace-nowrap transition-colors",
-                  active ? "bg-panel text-ink shadow-sm" : "text-muted-foreground hover:text-ink",
-                )}
-              >
-                <item.icon className={cn("hidden size-4 shrink-0 min-[400px]:block", active && "text-cool")} aria-hidden />
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Tabs on phones and tablets: a full-width switch under the header (only when there is more than one tab) */}
+      {NAV.length > 1 ? (
+        <nav aria-label="Main" className="px-4 pb-3 sm:px-6 lg:hidden">
+          <div className="grid grid-cols-2 gap-1 rounded-[12px] bg-subtle p-1">
+            {NAV.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-10 items-center justify-center gap-1.5 rounded-[9px] px-1 text-[0.8125rem] font-medium whitespace-nowrap transition-colors",
+                    active ? "bg-panel text-ink shadow-sm" : "text-muted-foreground hover:text-ink",
+                  )}
+                >
+                  <item.icon className={cn("hidden size-4 shrink-0 min-[400px]:block", active && "text-cool")} aria-hidden />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      ) : null}
     </header>
   );
 }
