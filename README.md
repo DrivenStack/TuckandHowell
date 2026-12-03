@@ -38,6 +38,25 @@ npm test           # Vitest: call back rules
 npm run build      # production build
 ```
 
+## Sign in
+
+Every page and the API need a signed-in user; anyone else lands on `/login`. For now there is one fixed login, kept in `.env`:
+
+```
+app_login_username=...
+app_login_password_hash=scrypt:...   # a hash, never the password itself
+app_session_secret=...               # signs the session cookie
+```
+
+To set or change the login (prints the username and password once, writes only the hash):
+
+```bash
+node scripts/make-login.mjs <username>              # makes up a strong password
+node scripts/make-login.mjs <username> <password>   # or choose one (10+ characters)
+```
+
+Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). **Sign out** is in the header. After 5 wrong passwords from one address, sign-in pauses for 15 minutes. To sign everyone out, change `app_session_secret`. The code is in `src/proxy.ts` and `src/lib/auth/`.
+
 ## How live updates work
 
 - The browser never sees the credentials. It calls the app's own endpoint, `GET /api/callbacks?from=<ms>&to=<ms>`, which talks to ServiceTitan on the server.

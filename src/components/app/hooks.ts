@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import type { CallbackRow } from "@/lib/callbacks/live";
 import { rangeFromPreset, type Range, type RangePreset } from "@/lib/range";
 import { useLiveStore } from "@/store/live";
@@ -68,6 +69,7 @@ export interface LiveCallbacks {
 export function useLiveCallbacks(range: Range | null): LiveCallbacks {
   const [state, setState] = useState<LiveCallbacks & { key: string }>({ status: "loading", rows: [], syncedAt: 0, error: null, justDone: [], justAdded: [], key: "" });
   const report = useLiveStore((s) => s.report);
+  const router = useRouter();
   const now = useNow();
   // A range that reaches the current time (today, last 7 days...) stays open-ended
   const openEnded = range ? (now || range.to) - range.to < 5 * 60_000 : true;
@@ -83,6 +85,11 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
       try {
         const url = `/api/callbacks?from=${from}${to === "now" ? "" : `&to=${to}`}`;
         const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 401) {
+          // Session ended (signed out elsewhere or expired): back to the login page
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+          return;
+        }
         const body = (await res.json()) as { rows?: CallbackRow[]; syncedAt?: number; error?: string };
         if (!alive) return;
         if (!res.ok || !body.rows) throw new Error(body.error ?? `HTTP ${res.status}`);
@@ -115,7 +122,7 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [key, report]);
+  }, [key, report, router]);
 
   // Rows from a previous range are not shown while the new range loads
   if (state.key !== key) return { status: "loading", rows: [], syncedAt: state.syncedAt, error: null, justDone: [], justAdded: [] };

@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { authConfig, SESSION_COOKIE } from "@/lib/auth/config";
+import { readToken } from "@/lib/auth/crypto";
 import { buildCallbackRows } from "@/lib/callbacks/live";
 import { syncCalls } from "@/lib/servicetitan/calls";
 import { ServiceTitanError } from "@/lib/servicetitan/client";
@@ -12,6 +14,10 @@ const MAX_RANGE_MS = 62 * 24 * 3_600_000;
  * live from ServiceTitan. Call backs made after `to` still count, so older rows can turn done.
  */
 export async function GET(request: NextRequest) {
+  // Signed-in users only (the proxy checks this too)
+  if (!readToken(request.cookies.get(SESSION_COOKIE)?.value, authConfig().secret)) {
+    return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  }
   const params = request.nextUrl.searchParams;
   const now = Date.now();
   const from = Number(params.get("from"));

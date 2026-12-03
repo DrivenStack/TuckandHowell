@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { logout } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
 import { fmtAgo, fmtTime } from "@/lib/time";
 import { useAppStore, type ThemeChoice } from "@/store/app";
@@ -15,6 +16,8 @@ import { HOME, isActive, NAV } from "./nav";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  // The login page stands on its own, without the menu and header
+  if (pathname === "/login") return <>{children}</>;
 
   return (
     <div className="min-h-dvh overflow-x-clip lg:pl-[15.5rem]">
@@ -94,6 +97,7 @@ function Header({ pathname }: { pathname: string }) {
         <div className="flex-1" />
         <Freshness />
         <ThemeToggle />
+        <SignOut />
       </div>
       {/* Tabs on phones and tablets: a full-width switch under the header (only when there is more than one tab) */}
       {NAV.length > 1 ? (
@@ -185,5 +189,16 @@ function ThemeToggle() {
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function SignOut() {
+  return (
+    <form action={logout}>
+      <Button type="submit" variant="ghost" className="h-11 gap-2 px-2.5 text-muted-foreground hover:text-ink" aria-label="Sign out">
+        <LogOut className="size-5" aria-hidden />
+        <span className="hidden text-small sm:inline">Sign out</span>
+      </Button>
+    </form>
   );
 }
