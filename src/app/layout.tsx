@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk } from "next/font/google";
 import { AppProviders } from "@/components/app/providers";
+import { ThemeScript } from "@/components/app/theme-script";
 import { AppShell } from "@/components/layout/app-shell";
 import "./globals.css";
 
@@ -25,17 +26,12 @@ export const viewport: Viewport = {
   ],
 };
 
-/** Applies the saved theme before first paint, so there is no flash. */
-const themeScript = `(function(){try{var t=localStorage.getItem("th-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d)}catch(e){}})()`;
-
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${hanken.variable} h-full`} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
       {/* Browser extensions (password managers, translators) add attributes to <body> before React loads. */}
       <body className="min-h-full" suppressHydrationWarning>
+        <ThemeScript />
         <AppProviders>
           <AppShell>{children}</AppShell>
         </AppProviders>

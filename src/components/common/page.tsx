@@ -177,7 +177,7 @@ export function PageSkeleton({ kpis = 4, charts = 2 }: { kpis?: number; charts?:
 
 /* ---------------- Date range picker ---------------- */
 
-const PRESETS: RangePreset[] = ["today", "yesterday", "7d", "30d", "month"];
+const PRESETS: RangePreset[] = ["today", "yesterday", "7d", "30d", "month", "lastMonth"];
 
 const toInput = (ts: number) => fmt(ts, "yyyy-MM-dd");
 const fromInput = (v: string) => fromZonedTime(`${v}T00:00:00`, TZ).getTime();

@@ -1,0 +1,124 @@
+/** Shapes shared by the stats calculations (server) and the Stats page (browser). */
+
+export interface Job {
+  id: number;
+  number: string;
+  customerId: number | null;
+  campaignId: number | null;
+  /** The call the job was booked from, when ServiceTitan linked one */
+  leadCallId: number | null;
+  status: string;
+  createdAt: number;
+}
+
+export interface Invoice {
+  id: number;
+  jobId: number;
+  total: number;
+  balance: number;
+  date: number;
+}
+
+export interface Campaign {
+  id: number;
+  name: string;
+  category: string | null;
+  /** Tracking numbers, last 10 digits */
+  numbers: string[];
+}
+
+export interface Bucket {
+  id: string;
+  label: string;
+  /** 1 (best) to 5 (worst) */
+  level: 1 | 2 | 3 | 4 | 5;
+  count: number;
+}
+
+export interface SpeedBookingRow {
+  id: string;
+  label: string;
+  level: 1 | 2 | 3 | 4 | 5;
+  /** Call backs we made in this time */
+  calls: number;
+  /** Of those, how many led to a booking within 3 days */
+  booked: number;
+  rate: number;
+}
+
+export interface TrendPoint {
+  start: number;
+  label: string;
+  us: number;
+  customer: number;
+  open: number;
+}
+
+export interface CampaignRow {
+  key: string;
+  name: string;
+  category: string | null;
+  /** Inbound calls to the campaign's numbers */
+  calls: number;
+  /** Calls typed Booked or Unbooked (ServiceTitan's lead calls) */
+  leadCalls: number;
+  bookedCalls: number;
+  /** Booked calls / lead calls */
+  conversion: number;
+  /** Jobs created with this campaign */
+  jobs: number;
+  invoiced: number;
+  paid: number;
+}
+
+export type LeadOutcome = "Answered" | "We called back" | "They called us" | "Still open";
+
+export interface LeadRow {
+  callId: number;
+  at: number;
+  customerName: string;
+  phone: string;
+  campaign: string;
+  outcome: LeadOutcome;
+  job: { id: number; number: string; status: string; createdAt: number } | null;
+  /** How the job was linked: booked on this call, or for this customer within 3 days */
+  jobLink: "call" | "customer" | null;
+  invoiced: number;
+  paid: number;
+}
+
+export interface AgentCounts {
+  /** Inbound calls the agent picked up */
+  pickedUp: number;
+  /** Of those, calls typed Booked */
+  booked: number;
+}
+
+export interface AgentRow extends AgentCounts {
+  name: string;
+  months: Record<string, AgentCounts>;
+}
+
+export interface StatsData {
+  from: number;
+  to: number;
+  syncedAt: number;
+  totals: {
+    inboundCalls: number;
+    leads: number;
+    callbacksOwed: number;
+    jobsBooked: number;
+    invoiced: number;
+    paid: number;
+  };
+  outcomes: { us: number; customer: number; open: number };
+  usSpeed: { buckets: Bucket[]; medianMs: number | null };
+  customerSpeed: { buckets: Bucket[]; medianMs: number | null };
+  trend: { unit: "hour" | "day"; points: TrendPoint[] };
+  speedVsBooking: SpeedBookingRow[];
+  campaigns: CampaignRow[];
+  funnel: { leads: number; reached: number; jobs: number; invoicedJobs: number; invoiced: number; paid: number };
+  leads: LeadRow[];
+  agents: AgentRow[];
+  months: { key: string; label: string }[];
+}

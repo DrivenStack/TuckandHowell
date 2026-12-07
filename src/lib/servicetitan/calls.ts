@@ -32,6 +32,7 @@ interface RawCall {
     voiceMailUrl: string | null;
     active: boolean;
     customer: { id: number; name: string | null } | null;
+    campaign?: { id: number; name: string | null } | null;
     agent: { id: number; name: string | null } | null;
     reason?: { name: string | null } | null;
     tags?: { id: number; typeName: string | null }[] | null;
@@ -41,6 +42,8 @@ interface RawCall {
 interface ExportCall {
   id: number;
   excuseMemo: string | null;
+  /** The job booked from this call */
+  job?: { id: number } | null;
 }
 
 interface ExportPage {
@@ -53,6 +56,8 @@ interface Cache {
   calls: Map<number, LiveCall>;
   /** Call id -> memo text */
   memos: Map<number, string>;
+  /** Call id -> id of the job booked from it */
+  callJobs: Map<number, number>;
   /** Memos are loaded for calls changed at or after this time */
   memosFrom: number | null;
   /** Where the export continues from next time */
@@ -64,9 +69,10 @@ interface Cache {
 }
 
 const g = globalThis as typeof globalThis & { __stCalls?: Cache };
-const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
+const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), callJobs: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
 // A cache made before memos existed
 cache.memos ??= new Map();
+cache.callJobs ??= new Map();
 cache.memosFrom ??= null;
 cache.memoToken ??= null;
 
@@ -88,6 +94,9 @@ function toLive(r: RawCall): LiveCall {
     to: c.to ?? "",
     agentName: c.agent?.id ? (c.agent.name ?? "CSR") : null,
     customerName: c.customer?.name ?? null,
+    customerId: c.customer?.id ?? null,
+    campaignId: c.campaign?.id ?? null,
+    campaignName: c.campaign?.name?.trim() || null,
     voicemail: !!c.voiceMailUrl,
     active: c.active !== false,
     reason: c.reason?.name?.trim() || null,
@@ -125,6 +134,7 @@ async function syncMemos(from: number) {
       const memo = c.excuseMemo?.trim();
       if (memo) cache.memos.set(c.id, memo);
       else cache.memos.delete(c.id);
+      if (c.job?.id) cache.callJobs.set(c.id, c.job.id);
     }
     if (page.continueFrom) token = page.continueFrom;
     if (!page.hasMore) break;
@@ -171,7 +181,8 @@ export async function syncCalls(from: number): Promise<{ calls: LiveCall[]; sync
   }
   const calls = [...cache.calls.values()].map((c) => {
     const memo = cache.memos.get(c.id) ?? null;
-    return memo === c.memo ? c : { ...c, memo };
+    const jobId = cache.callJobs.get(c.id) ?? null;
+    return memo === c.memo && jobId === c.jobId ? c : { ...c, memo, jobId };
   });
   return { calls, syncedAt: cache.lastSyncAt };
 }

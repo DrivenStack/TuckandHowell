@@ -2,7 +2,7 @@
 
 A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
 
-- **Stats** (hidden for now; set `SHOW_STATS = true` in `src/components/layout/nav.ts` to bring it back. While hidden, `/` opens Callbacks): every missed and abandoned call in one donut chart by type. Click a slice to see its share, how fast we called back, who called back, a trend line and the calls in it.
+- **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how many calls each agent picked up and booked per month. To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
 - **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own.
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
@@ -62,8 +62,20 @@ Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only
 - The browser never sees the credentials. It calls the app's own endpoint, `GET /api/callbacks?from=<ms>&to=<ms>`, which talks to ServiceTitan on the server.
 - The server signs in with the client credentials (token cached until it expires) and keeps an in-memory copy of the calls. The first request for a date range downloads every call in it. After that, each sync asks ServiceTitan only for calls **modified since the last sync** (`modifiedOnOrAfter`), at most every 8 seconds, so it is fast and light.
 - Call memos come from ServiceTitan's calls export (the only API that has them). It is read from the start of the date range once, then continued from its own bookmark, so each sync only gets memos added or changed since. If it fails, calls still load and memos catch up on the next sync.
-- The Callbacks and Stats pages ask the endpoint every **15 seconds** (and right away when the tab becomes visible again). A new abandoned or missed call, or a call back, shows up within about 15 seconds, with a notification.
+- The Callbacks page asks the endpoint every **15 seconds** (and right away when the tab becomes visible again). A new abandoned or missed call, or a call back, shows up within about 15 seconds, with a notification.
 - ServiceTitan does not push call events, so this is polling. For instant updates, ServiceTitan webhooks or Dialpad events could replace it later without changing the pages.
+
+## Stats
+
+`GET /api/stats?from=<ms>&to=<ms>` (server, signed in only) reads calls, jobs, invoices, campaigns and employees from ServiceTitan (read only) and works out every number in `src/lib/stats/compute.ts` (tested in `compute.test.ts`). The page refreshes it every minute. The first load of a new date range can take about 20 seconds; after that it is near instant.
+
+| Section | How it is worked out |
+|---|---|
+| Call backs | Same rules as the Callbacks page: each call back needed ends as **we called back**, **they called us** or **still open**, with how long it took. |
+| Call back time vs booking rate | Calls we called back, grouped by how fast. Booked means a job for that customer, or a Booked call with that number, within 3 days of the call back. Groups with fewer than 5 calls are left out of the headline and flagged in the tooltip. |
+| Campaigns | The call's campaign in ServiceTitan, or else the campaign that owns the dialed tracking number. Jobs, invoiced and paid come from the job's campaign. |
+| Lead to invoice | A lead is a Booked or Unbooked lead call, or a call back needed. Its job is the job ServiceTitan links to the call, or else the customer's first job within 3 days. Paid = invoice total minus balance. |
+| Calls by agent | Incoming calls each agent picked up (any type), and how many of them were typed Booked, per month, with the booking rate. Calls the agent made are not counted. |
 
 ## The rules
 
@@ -98,18 +110,22 @@ src/
     page.tsx                  Stats
     callbacks/page.tsx        Callbacks
     api/callbacks/route.ts    Live call backs endpoint (server)
+    api/stats/route.ts        Stats endpoint (server)
   components/
     app/                      Providers (theme) and hooks (clock, live polling, layout)
     layout/                   App shell: sidebar, header with live status
     charts/                   Recharts kit and the small line graph
     common/                   Page header, date range picker, sortable paged table (TanStack), empty states
     ui/                       shadcn/ui primitives (Radix), styled to DESIGN.md
+    stats/                    Stats dashboard sections
     views/                    stats.tsx, callbacks.tsx
   lib/
     servicetitan/
       client.ts               Sign-in, token cache, paged GETs (server only)
       calls.ts                Live call cache with incremental sync (server only)
+      business.ts             Jobs, invoices, campaigns and employees (server only)
     callbacks/live.ts         Call back rules, speed groups, time bins (shared)
+    stats/compute.ts          Every Stats number (shared)
     metrics/definitions.ts    Name, plain explanation, formula and source of every number
     range.ts, format.ts, time.ts
   store/                      Zustand: theme and Done ticks (saved), live connection status

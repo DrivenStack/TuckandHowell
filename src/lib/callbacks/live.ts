@@ -34,6 +34,13 @@ export interface LiveCall {
   memo?: string | null;
   /** ServiceTitan call reason, when the CSR picked one */
   reason?: string | null;
+  /** ServiceTitan customer the call is linked to */
+  customerId?: number | null;
+  /** Marketing campaign ServiceTitan linked the call to (by the number dialed) */
+  campaignId?: number | null;
+  campaignName?: string | null;
+  /** Job booked from this call */
+  jobId?: number | null;
 }
 
 export type CallbackType = "Abandoned" | "Missed" | "Callback request";

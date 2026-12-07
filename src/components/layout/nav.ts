@@ -6,8 +6,8 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
-/** The Stats tab is switched off for now. Set to true to bring it back (menu and the "/" page). */
-export const SHOW_STATS = false;
+/** Show the Stats tab (menu and the "/" page). Set to false to hide it; "/" then opens Callbacks. */
+export const SHOW_STATS = true;
 
 export const NAV: NavItem[] = [
   ...(SHOW_STATS ? [{ href: "/", label: "Stats", icon: PieChart }] : []),

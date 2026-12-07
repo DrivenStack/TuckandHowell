@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { CallbackRow } from "@/lib/callbacks/live";
+import type { StatsData } from "@/lib/stats/types";
 import { rangeFromPreset, type Range, type RangePreset } from "@/lib/range";
 import { useLiveStore } from "@/store/live";
 
@@ -127,6 +128,70 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
   // Rows from a previous range are not shown while the new range loads
   if (state.key !== key) return { status: "loading", rows: [], syncedAt: state.syncedAt, error: null, justDone: [], justAdded: [] };
   return { status: state.status, rows: state.rows, syncedAt: state.syncedAt, error: state.error, justDone: state.justDone, justAdded: state.justAdded };
+}
+
+/* ---------------- Stats ---------------- */
+
+/** Stats change slowly (jobs, invoices), so they refresh every minute */
+export const STATS_POLL_MS = 60_000;
+
+export interface LiveStats {
+  status: "loading" | "ready" | "error";
+  data: StatsData | null;
+  error: string | null;
+}
+
+/** Everything on the Stats page for a date range, refreshed every minute while the tab is visible */
+export function useLiveStats(range: Range | null): LiveStats {
+  const [state, setState] = useState<LiveStats & { key: string }>({ status: "loading", data: null, error: null, key: "" });
+  const report = useLiveStore((s) => s.report);
+  const router = useRouter();
+  const now = useNow();
+  const openEnded = range ? (now || range.to) - range.to < 5 * 60_000 : true;
+  const key = range ? `${range.from}:${openEnded ? "now" : range.to}` : "";
+
+  useEffect(() => {
+    if (!key) return;
+    const [from, to] = key.split(":");
+    let alive = true;
+    let timer: number | undefined;
+    const load = async () => {
+      window.clearTimeout(timer);
+      try {
+        const res = await fetch(`/api/stats?from=${from}${to === "now" ? "" : `&to=${to}`}`, { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+          return;
+        }
+        const body = (await res.json()) as StatsData & { error?: string };
+        if (!alive) return;
+        if (!res.ok || !body.totals) throw new Error(body.error ?? `HTTP ${res.status}`);
+        setState({ status: "ready", data: body, error: null, key });
+        report({ syncedAt: body.syncedAt, status: "live" });
+      } catch (err) {
+        if (!alive) return;
+        const message = err instanceof Error ? err.message : "Could not reach ServiceTitan.";
+        setState((cur) => ({ ...cur, status: cur.key === key && cur.data ? "ready" : "error", error: message, key }));
+        report({ status: "error", error: message });
+      } finally {
+        if (alive && document.visibilityState === "visible") timer = window.setTimeout(load, STATS_POLL_MS);
+      }
+    };
+    void load();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+      else window.clearTimeout(timer);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [key, report, router]);
+
+  if (state.key !== key) return { status: "loading", data: null, error: null };
+  return { status: state.status, data: state.data, error: state.error };
 }
 
 /* ---------------- Layout ---------------- */

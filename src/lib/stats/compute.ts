@@ -1,0 +1,278 @@
+/**
+ * Everything on the Stats page, worked out from ServiceTitan calls, jobs, invoices and campaigns.
+ * Pure functions: the server runs them, the tests check them.
+ *
+ * Definitions (also shown on the page):
+ *  - Call back outcome: from the call back rules in callbacks/live.ts. We called back, they
+ *    called us (and a CSR answered), or still open.
+ *  - Lead: an inbound call typed Booked or Unbooked (ServiceTitan's lead calls), or any call we
+ *    owe a call back. Calls typed Not a lead or Excused are not leads.
+ *  - A lead's job: the job booked on that call (ServiceTitan links them), otherwise the first job
+ *    created for the same customer within 3 days after the call. Each job counts for one lead.
+ *  - Booked after a call back: a job for the customer, or a call typed Booked with their number,
+ *    within 3 days after the missed call.
+ *  - Campaign of a call: the campaign ServiceTitan put on it, otherwise the campaign whose
+ *    tracking number was dialed.
+ *  - Invoiced: invoice totals for the job. Paid: total minus the balance still owed.
+ */
+import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type CallbackRow, type LiveCall } from "@/lib/callbacks/live";
+import { median } from "@/lib/format";
+import { DAY, fmt, nyParts, nyStartOfMonth, nyTime } from "@/lib/time";
+import type { AgentRow, Bucket, Campaign, CampaignRow, Invoice, Job, LeadOutcome, LeadRow, SpeedBookingRow, StatsData } from "./types";
+
+/** A booking or a job this long after the call still counts for it */
+export const BOOKING_WINDOW_MS = 3 * DAY;
+
+const LEAD_TYPES = new Set(["Booked", "Unbooked"]);
+const NO_CAMPAIGN = "No campaign";
+
+/** "Small, Lexa" -> "Lexa Small"; "Hicks, Jesse - OFFICE" -> "Jesse Hicks (office)"; Broccoli -> "Broccoli AI" */
+export function personName(name: string): string {
+  const n = name.trim();
+  if (isAiAgent(n)) return "Broccoli AI";
+  const [base, ...rest] = n.split(" - ");
+  const i = base.indexOf(",");
+  const flipped = i > 0 ? `${base.slice(i + 1).trim()} ${base.slice(0, i).trim()}` : base.trim();
+  return rest.length ? `${flipped} (${rest.join(" - ").trim().toLowerCase()})` : flipped;
+}
+
+/** ServiceTitan status codes in plain words: "InProgress" -> "In progress" */
+export const words = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^(\w)(.*)$/, (_, a: string, b: string) => a + b.toLowerCase());
+
+const monthKey = (ts: number) => {
+  const p = nyParts(ts);
+  return `${p.year}-${String(p.month).padStart(2, "0")}`;
+};
+
+function buckets(values: number[]): Bucket[] {
+  return SPEED_BUCKETS.map((b) => ({ id: b.id, label: b.label, level: b.level, count: values.filter((v) => b.test(v)).length }));
+}
+
+export interface StatsInput {
+  calls: LiveCall[];
+  jobs: Job[];
+  invoices: Invoice[];
+  campaigns: Campaign[];
+  /** User or employee id -> name */
+  from: number;
+  to: number;
+  syncedAt: number;
+}
+
+export function computeStats({ calls, jobs, invoices, campaigns, from, to, syncedAt }: StatsInput): StatsData {
+  const inRange = (t: number) => t >= from && t <= to;
+  const rows = buildCallbackRows(calls, from, to);
+  const callsById = new Map(calls.map((c) => [c.id, c]));
+  const inbound = calls.filter((c) => c.direction === "inbound" && inRange(c.at));
+
+  /* ---------- Money per job ---------- */
+  const money = new Map<number, { total: number; balance: number }>();
+  for (const inv of invoices) {
+    const m = money.get(inv.jobId) ?? { total: 0, balance: 0 };
+    m.total += inv.total;
+    m.balance += inv.balance;
+    money.set(inv.jobId, m);
+  }
+  const invoicedOf = (jobId: number) => money.get(jobId)?.total ?? 0;
+  const paidOf = (jobId: number) => {
+    const m = money.get(jobId);
+    return m ? Math.max(0, m.total - m.balance) : 0;
+  };
+
+  /* ---------- Jobs by customer, booked calls by phone ---------- */
+  const jobsById = new Map(jobs.map((j) => [j.id, j]));
+  const jobByLeadCall = new Map<number, Job>();
+  const jobsByCustomer = new Map<number, Job[]>();
+  for (const j of jobs) {
+    if (j.leadCallId) jobByLeadCall.set(j.leadCallId, j);
+    if (j.customerId) {
+      const arr = jobsByCustomer.get(j.customerId) ?? [];
+      arr.push(j);
+      jobsByCustomer.set(j.customerId, arr);
+    }
+  }
+  for (const arr of jobsByCustomer.values()) arr.sort((a, b) => a.createdAt - b.createdAt);
+  const bookedCallsByPhone = new Map<string, number[]>();
+  for (const c of calls) {
+    if (c.callType !== "Booked") continue;
+    const k = phoneKey(c.direction === "outbound" ? c.to : c.from);
+    if (!k) continue;
+    const arr = bookedCallsByPhone.get(k) ?? [];
+    arr.push(c.at);
+    bookedCallsByPhone.set(k, arr);
+  }
+  const directJob = (c: LiveCall) => (c.jobId ? jobsById.get(c.jobId) : undefined) ?? jobByLeadCall.get(c.id);
+  const bookedWithin = (c: LiveCall) => {
+    const end = c.at + BOOKING_WINDOW_MS;
+    if (directJob(c)) return true;
+    if (c.customerId && (jobsByCustomer.get(c.customerId) ?? []).some((j) => j.createdAt >= c.at && j.createdAt <= end)) return true;
+    return (bookedCallsByPhone.get(phoneKey(c.from)) ?? []).some((t) => t > c.at && t <= end);
+  };
+
+  /* ---------- Call back outcomes ---------- */
+  const us = rows.filter((r) => r.doneBy === "us");
+  const customer = rows.filter((r) => r.doneBy === "customer");
+  const open = rows.filter((r) => !r.doneByData);
+  const usTimes = us.map((r) => r.returnMs).filter((v): v is number => v !== null);
+  const customerTimes = customer.map((r) => (r.calledBackAt ?? r.at) - r.at);
+  const bins = timeBins(from, to);
+  const countBy = (list: CallbackRow[]) =>
+    binCounts(
+      bins,
+      list.map((r) => r.at),
+    );
+  const [usBins, customerBins, openBins] = [countBy(us), countBy(customer), countBy(open)];
+
+  /* ---------- Call back time vs booking ---------- */
+  const speedVsBooking: SpeedBookingRow[] = SPEED_BUCKETS.map((b) => {
+    const inBucket = us.filter((r) => r.returnMs !== null && b.test(r.returnMs));
+    const booked = inBucket.filter((r) => {
+      const c = callsById.get(r.callId);
+      return c ? bookedWithin(c) : false;
+    }).length;
+    return { id: b.id, label: b.label, level: b.level, calls: inBucket.length, booked, rate: inBucket.length ? booked / inBucket.length : 0 };
+  });
+
+  /* ---------- Campaigns ---------- */
+  const campaignById = new Map(campaigns.map((c) => [c.id, c]));
+  const campaignByNumber = new Map<string, Campaign>();
+  for (const c of campaigns) for (const n of c.numbers) campaignByNumber.set(n, c);
+  const campaignOf = (c: LiveCall): { key: string; name: string; category: string | null } => {
+    const known = c.campaignId ? campaignById.get(c.campaignId) : undefined;
+    if (known) return { key: String(known.id), name: known.name, category: known.category };
+    if (c.campaignId && c.campaignName) return { key: String(c.campaignId), name: c.campaignName, category: null };
+    const byNumber = campaignByNumber.get(phoneKey(c.to));
+    if (byNumber) return { key: String(byNumber.id), name: byNumber.name, category: byNumber.category };
+    return { key: "none", name: NO_CAMPAIGN, category: null };
+  };
+  const campaignRows = new Map<string, CampaignRow>();
+  const campaignRow = (key: string, name: string, category: string | null) => {
+    let row = campaignRows.get(key);
+    if (!row) {
+      row = { key, name, category, calls: 0, leadCalls: 0, bookedCalls: 0, conversion: 0, jobs: 0, invoiced: 0, paid: 0 };
+      campaignRows.set(key, row);
+    }
+    return row;
+  };
+  for (const c of inbound) {
+    const k = campaignOf(c);
+    const row = campaignRow(k.key, k.name, k.category);
+    row.calls++;
+    if (c.callType && LEAD_TYPES.has(c.callType)) row.leadCalls++;
+    if (c.callType === "Booked") row.bookedCalls++;
+  }
+  const jobsInRange = jobs.filter((j) => inRange(j.createdAt));
+  for (const j of jobsInRange) {
+    const camp = j.campaignId ? campaignById.get(j.campaignId) : undefined;
+    const row = camp ? campaignRow(String(camp.id), camp.name, camp.category) : campaignRow("none", NO_CAMPAIGN, null);
+    row.jobs++;
+    row.invoiced += invoicedOf(j.id);
+    row.paid += paidOf(j.id);
+  }
+  for (const row of campaignRows.values()) row.conversion = row.leadCalls ? row.bookedCalls / row.leadCalls : 0;
+
+  /* ---------- Leads, from source to invoice ---------- */
+  const rowByCall = new Map(rows.map((r) => [r.callId, r]));
+  const leadCalls = inbound.filter((c) => rowByCall.has(c.id) || (c.callType !== null && LEAD_TYPES.has(c.callType))).sort((a, b) => a.at - b.at);
+  const claimed = new Set<number>();
+  const linked = new Map<number, { job: Job; link: "call" | "customer" }>();
+  // Jobs booked on the call itself first, then the customer's next job within 3 days
+  for (const c of leadCalls) {
+    const j = directJob(c);
+    if (j && !claimed.has(j.id)) {
+      claimed.add(j.id);
+      linked.set(c.id, { job: j, link: "call" });
+    }
+  }
+  for (const c of leadCalls) {
+    if (linked.has(c.id) || !c.customerId) continue;
+    const j = (jobsByCustomer.get(c.customerId) ?? []).find((x) => !claimed.has(x.id) && x.createdAt >= c.at && x.createdAt <= c.at + BOOKING_WINDOW_MS);
+    if (j) {
+      claimed.add(j.id);
+      linked.set(c.id, { job: j, link: "customer" });
+    }
+  }
+  const leads: LeadRow[] = leadCalls
+    .map((c) => {
+      const r = rowByCall.get(c.id);
+      const outcome: LeadOutcome = !r ? "Answered" : r.doneBy === "us" ? "We called back" : r.doneBy === "customer" ? "They called us" : "Still open";
+      const l = linked.get(c.id);
+      return {
+        callId: c.id,
+        at: c.at,
+        customerName: c.customerName || "Unknown caller",
+        phone: formatPhone(c.from),
+        campaign: campaignOf(c).name,
+        outcome,
+        job: l ? { id: l.job.id, number: l.job.number, status: words(l.job.status), createdAt: l.job.createdAt } : null,
+        jobLink: l?.link ?? null,
+        invoiced: l ? invoicedOf(l.job.id) : 0,
+        paid: l ? paidOf(l.job.id) : 0,
+      };
+    })
+    .sort((a, b) => b.at - a.at);
+
+  /* ---------- Agents ---------- */
+  const agents = new Map<string, AgentRow>();
+  const agent = (name: string) => {
+    let a = agents.get(name);
+    if (!a) {
+      a = { name, pickedUp: 0, booked: 0, months: {} };
+      agents.set(name, a);
+    }
+    return a;
+  };
+  // Calls picked up: inbound calls with an agent on them. Booked: those typed Booked.
+  for (const c of inbound) {
+    if (!c.agentName) continue;
+    const a = agent(personName(c.agentName));
+    const m = (a.months[monthKey(c.at)] ??= { pickedUp: 0, booked: 0 });
+    a.pickedUp++;
+    m.pickedUp++;
+    if (c.callType === "Booked") {
+      a.booked++;
+      m.booked++;
+    }
+  }
+  const months: StatsData["months"] = [];
+  for (let m = nyStartOfMonth(from), guard = 0; m <= to && guard < 24; guard++) {
+    months.push({ key: monthKey(m), label: fmt(m, "MMMM yyyy") });
+    const p = nyParts(m);
+    m = nyTime(p.month === 12 ? p.year + 1 : p.year, p.month === 12 ? 1 : p.month + 1, 1);
+  }
+
+  const invoicedLeads = leads.filter((l) => l.invoiced > 0);
+  return {
+    from,
+    to,
+    syncedAt,
+    totals: {
+      inboundCalls: inbound.length,
+      leads: leads.length,
+      callbacksOwed: rows.length,
+      jobsBooked: jobsInRange.length,
+      invoiced: jobsInRange.reduce((s, j) => s + invoicedOf(j.id), 0),
+      paid: jobsInRange.reduce((s, j) => s + paidOf(j.id), 0),
+    },
+    outcomes: { us: us.length, customer: customer.length, open: open.length },
+    usSpeed: { buckets: buckets(usTimes), medianMs: usTimes.length ? median(usTimes) : null },
+    customerSpeed: { buckets: buckets(customerTimes), medianMs: customerTimes.length ? median(customerTimes) : null },
+    trend: {
+      unit: bins.unit,
+      points: bins.starts.map((start, i) => ({ start, label: bins.labels[i], us: usBins[i], customer: customerBins[i], open: openBins[i] })),
+    },
+    speedVsBooking,
+    campaigns: [...campaignRows.values()].sort((a, b) => b.calls - a.calls || b.jobs - a.jobs),
+    funnel: {
+      leads: leads.length,
+      reached: leads.filter((l) => l.outcome !== "Still open").length,
+      jobs: leads.filter((l) => l.job).length,
+      invoicedJobs: invoicedLeads.length,
+      invoiced: leads.reduce((s, l) => s + l.invoiced, 0),
+      paid: leads.reduce((s, l) => s + l.paid, 0),
+    },
+    leads,
+    agents: [...agents.values()].sort((a, b) => b.pickedUp - a.pickedUp || b.booked - a.booked),
+    months,
+  };
+}

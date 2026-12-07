@@ -1,7 +1,7 @@
 /** Date ranges for the date picker, always in New York time. */
 import { DAY, fmtDay, nyAddDays, nyStartOfDay, nyStartOfMonth } from "@/lib/time";
 
-export type RangePreset = "today" | "yesterday" | "7d" | "30d" | "month" | "custom";
+export type RangePreset = "today" | "yesterday" | "7d" | "30d" | "month" | "lastMonth" | "custom";
 
 export interface Range {
   from: number;
@@ -18,6 +18,7 @@ export const RANGE_LABELS: Record<RangePreset, string> = {
   "7d": "Last 7 days",
   "30d": "Last 30 days",
   month: "This month",
+  lastMonth: "Last month",
   custom: "Custom",
 };
 
@@ -54,6 +55,12 @@ export function rangeFromPreset(preset: RangePreset, now: number, custom?: { fro
       const from = nyStartOfMonth(now);
       const len = now - from;
       return { preset, from, to: now, label: "This month", compare: { from: from - len - DAY, to: from - 1, label: "vs previous period" } };
+    }
+    case "lastMonth": {
+      const to = nyStartOfMonth(now) - 1;
+      const from = nyStartOfMonth(to);
+      const prevTo = from - 1;
+      return { preset, from, to, label: "Last month", compare: { from: nyStartOfMonth(prevTo), to: prevTo, label: "vs the month before" } };
     }
     case "custom": {
       const from = custom ? nyStartOfDay(custom.from) : nyAddDays(today, -6);
