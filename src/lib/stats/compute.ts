@@ -15,6 +15,7 @@
  *    tracking number was dialed.
  *  - Invoiced: invoice totals for the job. Paid: total minus the balance still owed.
  */
+import { buildHotLeads, summarizeHotLeads } from "@/lib/callbacks/hot-leads";
 import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type CallbackRow, type LiveCall } from "@/lib/callbacks/live";
 import { median } from "@/lib/format";
 import { DAY, fmt, nyParts, nyStartOfMonth, nyTime } from "@/lib/time";
@@ -272,6 +273,8 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
       paid: leads.reduce((s, l) => s + l.paid, 0),
     },
     leads,
+    // Hot leads as of the last sync: answered Unbooked lead calls (see lib/callbacks/hot-leads.ts)
+    hotLeads: summarizeHotLeads(buildHotLeads(calls, jobs, from, to, syncedAt)),
     agents: [...agents.values()].sort((a, b) => b.pickedUp - a.pickedUp || b.booked - a.booked),
     months,
   };

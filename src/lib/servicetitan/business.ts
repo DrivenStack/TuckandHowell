@@ -174,3 +174,9 @@ export async function syncBusiness(from: number): Promise<BusinessData> {
   const [l] = await Promise.all([lists(), jobs.sync(from), invoices.sync(from)]);
   return { jobs: jobs.values(), invoices: invoices.values(), campaigns: l.campaigns };
 }
+
+/** Jobs changed since `from` (and everything after). Same cache as syncBusiness. */
+export async function syncJobs(from: number): Promise<Job[]> {
+  await jobs.sync(from);
+  return jobs.values();
+}

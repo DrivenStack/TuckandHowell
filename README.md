@@ -3,7 +3,7 @@
 A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
 
 - **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how many calls each agent picked up and booked per month. To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
-- **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own.
+- **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`).
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
 
@@ -102,6 +102,22 @@ The table fits the page with no sideways scrolling: When, Caller (name, phone, t
 
 ServiceTitan does not record whose line rang when nobody picked up. Dialpad has that, and can add an "Assigned to" column once it is connected.
 
+## Hot leads
+
+All in `src/lib/callbacks/hot-leads.ts`, tested in `hot-leads.test.ts`. Served by `GET /api/hot-leads?from=<ms>&to=<ms>` (calls plus ServiceTitan's jobs export), refreshed every 30 seconds.
+
+| Rule | Detail |
+|---|---|
+| Hot lead | Inbound call ServiceTitan types **Unbooked** (a lead call that was not booked), picked up by a CSR or Broccoli AI |
+| Left out | Call reason **Wrong Number** or **Don't Provide Service Needed**. Every other reason is kept (Membership inquires, Didn't Want To Pay Dispatch Fee, Price Shopping...). |
+| Hot | Not booked, and the call was less than **7 days** ago |
+| Booked | A job created for that customer after the call (or linked to the call), or a **Booked** call with that number after it, ours or theirs. Also when it happens after the lead was lost. A new caller who gets a customer record on a later call is matched through that record. |
+| Lost | Not booked within 7 days of the call |
+| One lead per number | Several Unbooked calls from one number in the range are one lead, shown at the latest call with "Called N times" |
+| Follow-up calls | Our outbound calls to the number after the lead call; reached means one lasted 20 seconds or more |
+
+The Stats page has a Hot leads panel with the same numbers: booked, still hot, lost, and hot leads nobody has called yet.
+
 ## Folder structure
 
 ```
@@ -111,6 +127,7 @@ src/
     callbacks/page.tsx        Callbacks
     api/callbacks/route.ts    Live call backs endpoint (server)
     api/stats/route.ts        Stats endpoint (server)
+    api/hot-leads/route.ts    Hot leads endpoint (server)
   components/
     app/                      Providers (theme) and hooks (clock, live polling, layout)
     layout/                   App shell: sidebar, header with live status
@@ -118,13 +135,14 @@ src/
     common/                   Page header, date range picker, sortable paged table (TanStack), empty states
     ui/                       shadcn/ui primitives (Radix), styled to DESIGN.md
     stats/                    Stats dashboard sections
-    views/                    stats.tsx, callbacks.tsx
+    views/                    stats.tsx, callbacks.tsx, hot-leads.tsx
   lib/
     servicetitan/
       client.ts               Sign-in, token cache, paged GETs (server only)
       calls.ts                Live call cache with incremental sync (server only)
       business.ts             Jobs, invoices, campaigns and employees (server only)
     callbacks/live.ts         Call back rules, speed groups, time bins (shared)
+    callbacks/hot-leads.ts    Hot lead rules (shared)
     stats/compute.ts          Every Stats number (shared)
     metrics/definitions.ts    Name, plain explanation, formula and source of every number
     range.ts, format.ts, time.ts

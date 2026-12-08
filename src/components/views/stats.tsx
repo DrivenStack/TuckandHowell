@@ -17,6 +17,7 @@ import { AgentsSection } from "@/components/stats/agents-section";
 import { BookingSection } from "@/components/stats/booking-section";
 import { CallbacksSection } from "@/components/stats/callbacks-section";
 import { CampaignsSection } from "@/components/stats/campaigns-section";
+import { HotLeadsSection } from "@/components/stats/hot-leads-section";
 import { LeadsSection } from "@/components/stats/leads-section";
 import { Tile } from "@/components/stats/parts";
 import { ConnectionError, StaleNotice } from "./callbacks";
@@ -57,6 +58,7 @@ export function StatsView() {
           <Totals data={live.data} rangeLabel={range.label} />
           <div className="mt-6 grid gap-6">
             <CallbacksSection data={live.data} />
+            <HotLeadsSection data={live.data.hotLeads} />
             <BookingSection rows={live.data.speedVsBooking} />
             <CampaignsSection rows={live.data.campaigns} csvName={csv("campaigns")} />
             <LeadsSection funnel={live.data.funnel} leads={live.data.leads} csvName={csv("leads")} />

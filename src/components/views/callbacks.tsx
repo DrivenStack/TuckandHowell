@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Bot, Check, Headset, ListChecks, PhoneForwarded, UserX, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Bot, Check, Flame, Headset, ListChecks, PhoneForwarded, UserX, PhoneMissed, PhoneOff, RefreshCw, Search, Voicemail, type LucideIcon } from "lucide-react";
 import { agentLabel, CALLBACK_TYPES, REACHED_MIN_SECONDS, RETURN_WINDOW_MS, type CallbackRow, type CallbackType } from "@/lib/callbacks/live";
 import { fmtElapsed, fmtInt } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
 import { fmt, fmtTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app";
-import { useLiveCallbacks, useLocalRange, useNow } from "@/components/app/hooks";
+import { useLiveCallbacks, useLiveHotLeads, useLocalRange, useNow } from "@/components/app/hooks";
 import { DataTable, type Col } from "@/components/common/data-table";
 import { DateRangePicker, EmptyState, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { HotLeads } from "./hot-leads";
+import { NoteCell } from "./note-cell";
 
 const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
   Abandoned: { icon: PhoneOff, hint: "The caller hung up before anyone answered (ServiceTitan call type: Abandoned)" },
@@ -23,17 +25,44 @@ const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
 
 type Status = "all" | "open" | "done";
 
+type View = "callbacks" | "hot";
+/** Link straight to the hot leads with /callbacks#hot-leads */
+const HOT_HASH = "#hot-leads";
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+};
+
 export function CallbacksView() {
   const [preset, setPreset] = useState<RangePreset>("7d");
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
   const range = useLocalRange(preset, custom);
   const live = useLiveCallbacks(range.from ? range : null);
+  const hot = useLiveHotLeads(range.from ? range : null);
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
+  const [picked, setPicked] = useState<View | null>(null);
+  const view: View = picked ?? (hash === HOT_HASH ? "hot" : "callbacks");
+  const pick = (v: View) => {
+    setPicked(v);
+    window.history.replaceState(null, "", v === "hot" ? HOT_HASH : window.location.pathname);
+  };
+  const hotCount = hot.rows.filter((r) => r.status === "Hot").length;
+  const owed = live.rows.length;
+
+  const views: { id: View; label: string; icon: LucideIcon; count: number | null }[] = [
+    { id: "callbacks", label: "Call backs", icon: ListChecks, count: live.status === "ready" ? owed : null },
+    { id: "hot", label: "Hot leads", icon: Flame, count: hot.status === "ready" ? hotCount : null },
+  ];
 
   return (
     <div>
       <PageHeader
         title="Callbacks"
-        description="Every missed or abandoned call and every call back request, live from ServiceTitan. Callback needed shows the calls nobody has called back yet; once someone calls back, the row turns done and leaves the list. Choose All to see every call."
+        description={
+          view === "hot"
+            ? "Callers who asked for new work, were picked up, and did not book (ServiceTitan call type Unbooked), live from ServiceTitan. Each lead stays hot for 7 days, then turns lost; it turns booked as soon as a job or a booked call follows."
+            : "Every missed or abandoned call and every call back request, live from ServiceTitan. Callback needed shows the calls nobody has called back yet; once someone calls back, the row turns done and leaves the list. Choose All to see every call."
+        }
         actions={
           <DateRangePicker
             value={preset}
@@ -45,7 +74,39 @@ export function CallbacksView() {
           />
         }
       />
-      {live.status === "loading" ? (
+      <div className="mb-6 flex gap-1 border-b border-line" role="tablist" aria-label="Callbacks or hot leads">
+        {views.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            role="tab"
+            aria-selected={view === v.id}
+            onClick={() => pick(v.id)}
+            className={cn(
+              "-mb-px flex h-11 items-center gap-2 border-b-2 px-3 text-small font-medium",
+              view === v.id ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink",
+            )}
+          >
+            <v.icon className={cn("size-4", v.id === "hot" && "text-warm")} aria-hidden />
+            {v.label}
+            {v.count !== null ? (
+              <span className={cn("num rounded-full px-1.5 text-caption", v.id === "hot" && v.count ? "bg-warm-tint text-warm-text" : "bg-subtle")}>{fmtInt(v.count)}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+      {view === "hot" ? (
+        hot.status === "loading" ? (
+          <LiveLoading />
+        ) : hot.status === "error" ? (
+          <ConnectionError message={hot.error} />
+        ) : (
+          <>
+            <StaleNotice error={hot.error} />
+            <HotLeads rows={hot.rows} rangeLabel={range.label} csvName={`hot-leads-${preset}`} />
+          </>
+        )
+      ) : live.status === "loading" ? (
         <LiveLoading />
       ) : live.status === "error" ? (
         <ConnectionError message={live.error} />
@@ -429,33 +490,6 @@ function WhatHappenedCell({ r }: { r: CallbackRow }) {
         <span className="truncate">{r.pickedUpBy === "Nobody" ? label : `Picked up by ${label}`}</span>
       </span>
       <NoteCell note={r.note} />
-    </span>
-  );
-}
-
-/** The call memo from ServiceTitan. Long ones show three lines, with a button for the rest. */
-function NoteCell({ note }: { note: string | null }) {
-  const [open, setOpen] = useState(false);
-  if (!note) return <span className="text-caption text-muted-foreground">No memo</span>;
-  const long = note.length > 150;
-  return (
-    <span className="block leading-snug">
-      <span className={cn("block", long && !open && "line-clamp-3")} title={long && !open ? note : undefined}>
-        {note}
-      </span>
-      {long ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen(!open);
-          }}
-          className="mt-1 text-caption font-medium text-muted-foreground underline decoration-line-strong underline-offset-4 hover:text-ink"
-        >
-          {open ? "Show less" : "Show more"}
-        </button>
-      ) : null}
     </span>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import type { HotLeadRow } from "@/lib/callbacks/hot-leads";
 import type { CallbackRow } from "@/lib/callbacks/live";
 import type { StatsData } from "@/lib/stats/types";
 import { rangeFromPreset, type Range, type RangePreset } from "@/lib/range";
@@ -192,6 +193,69 @@ export function useLiveStats(range: Range | null): LiveStats {
 
   if (state.key !== key) return { status: "loading", data: null, error: null };
   return { status: state.status, data: state.data, error: state.error };
+}
+
+/* ---------------- Live hot leads ---------------- */
+
+/** How often the page asks for new hot leads (bookings from the jobs export update every minute) */
+export const HOT_LEADS_POLL_MS = 30_000;
+
+export interface LiveHotLeads {
+  status: "loading" | "ready" | "error";
+  rows: HotLeadRow[];
+  error: string | null;
+}
+
+/** Hot leads for a date range, refreshed every 30 seconds while the tab is visible */
+export function useLiveHotLeads(range: Range | null): LiveHotLeads {
+  const [state, setState] = useState<LiveHotLeads & { key: string }>({ status: "loading", rows: [], error: null, key: "" });
+  const report = useLiveStore((s) => s.report);
+  const router = useRouter();
+  const now = useNow();
+  const openEnded = range ? (now || range.to) - range.to < 5 * 60_000 : true;
+  const key = range ? `${range.from}:${openEnded ? "now" : range.to}` : "";
+
+  useEffect(() => {
+    if (!key) return;
+    const [from, to] = key.split(":");
+    let alive = true;
+    let timer: number | undefined;
+    const load = async () => {
+      window.clearTimeout(timer);
+      try {
+        const res = await fetch(`/api/hot-leads?from=${from}${to === "now" ? "" : `&to=${to}`}`, { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+          return;
+        }
+        const body = (await res.json()) as { rows?: HotLeadRow[]; syncedAt?: number; error?: string };
+        if (!alive) return;
+        if (!res.ok || !body.rows) throw new Error(body.error ?? `HTTP ${res.status}`);
+        setState({ status: "ready", rows: body.rows, error: null, key });
+        if (body.syncedAt) report({ syncedAt: body.syncedAt, status: "live" });
+      } catch (err) {
+        if (!alive) return;
+        const message = err instanceof Error ? err.message : "Could not reach ServiceTitan.";
+        setState((cur) => ({ ...cur, status: cur.key === key && cur.status !== "loading" ? "ready" : "error", error: message, key }));
+      } finally {
+        if (alive && document.visibilityState === "visible") timer = window.setTimeout(load, HOT_LEADS_POLL_MS);
+      }
+    };
+    void load();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+      else window.clearTimeout(timer);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [key, report, router]);
+
+  if (state.key !== key) return { status: "loading", rows: [], error: null };
+  return { status: state.status, rows: state.rows, error: state.error };
 }
 
 /* ---------------- Layout ---------------- */

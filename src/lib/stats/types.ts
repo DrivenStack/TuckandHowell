@@ -1,5 +1,7 @@
 /** Shapes shared by the stats calculations (server) and the Stats page (browser). */
 
+import type { HotLeadSummary } from "@/lib/callbacks/hot-leads";
+
 export interface Job {
   id: number;
   number: string;
@@ -119,6 +121,7 @@ export interface StatsData {
   campaigns: CampaignRow[];
   funnel: { leads: number; reached: number; jobs: number; invoicedJobs: number; invoiced: number; paid: number };
   leads: LeadRow[];
+  hotLeads: HotLeadSummary;
   agents: AgentRow[];
   months: { key: string; label: string }[];
 }
