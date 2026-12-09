@@ -12,6 +12,7 @@ const OUTCOME_COLOR: Record<LeadOutcome, string> = {
   Answered: "var(--line-strong)",
   "We called back": OUTCOME.us.color,
   "They called us": OUTCOME.customer.color,
+  "Done by hand": OUTCOME.hand.color,
   "Still open": OUTCOME.open.color,
 };
 

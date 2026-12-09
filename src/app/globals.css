@@ -53,6 +53,8 @@
   --outcome-us: #2a78d6;
   --outcome-customer: #d28e05;
   --outcome-open: #b9443c;
+  /* Ticked done by hand on Callbacks: neutral on purpose (checked with the set, sits between blue and amber) */
+  --outcome-hand: #7d8a86;
   --chart-axis: #6b7a83;
 
   --shadow-float: 0 12px 32px -12px rgb(19 35 46 / 0.22), 0 2px 6px -2px rgb(19 35 46 / 0.08);
@@ -99,6 +101,7 @@
   --outcome-us: #3987e5;
   --outcome-customer: #d28e05;
   --outcome-open: #e24d8b;
+  --outcome-hand: #909ea7;
   --chart-axis: #8797a1;
 
   --shadow-float: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);

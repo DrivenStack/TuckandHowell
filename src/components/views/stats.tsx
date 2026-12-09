@@ -4,13 +4,15 @@
  * Stats: call backs, campaigns, lead to invoice, call back speed vs booking, and calls picked
  * up and booked by agent, for any date range. Calculated on the server from ServiceTitan (see lib/stats/compute.ts).
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { fmtInt, fmtUsd } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
+import { applyTicks } from "@/lib/stats/ticks";
 import type { StatsData } from "@/lib/stats/types";
 import { fmt } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/store/app";
 import { useLiveStats, useLocalRange } from "@/components/app/hooks";
 import { DateRangePicker, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { AgentsSection } from "@/components/stats/agents-section";
@@ -27,6 +29,9 @@ export function StatsView() {
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
   const range = useLocalRange(preset, custom);
   const live = useLiveStats(range.from ? range : null);
+  // The Callbacks page's Done ticks count here too, so both pages show the same numbers
+  const ticks = useAppStore((s) => s.doneOverrides);
+  const data = useMemo(() => (live.data ? applyTicks(live.data, ticks) : null), [live.data, ticks]);
   // Only used once data has loaded, so the range is set
   const csv = (what: string) => `${what}-${fmt(range.from, "yyyy-MM-dd")}-to-${fmt(range.to, "yyyy-MM-dd")}`;
 
@@ -46,7 +51,7 @@ export function StatsView() {
           />
         }
       />
-      {live.status === "loading" || !live.data ? (
+      {live.status === "loading" || !data ? (
         live.status === "error" ? (
           <ConnectionError message={live.error} />
         ) : (
@@ -55,14 +60,14 @@ export function StatsView() {
       ) : (
         <>
           <StaleNotice error={live.error} />
-          <Totals data={live.data} rangeLabel={range.label} />
+          <Totals data={data} rangeLabel={range.label} />
           <div className="mt-6 grid gap-6">
-            <CallbacksSection data={live.data} />
-            <HotLeadsSection data={live.data.hotLeads} />
-            <BookingSection rows={live.data.speedVsBooking} />
-            <CampaignsSection rows={live.data.campaigns} csvName={csv("campaigns")} />
-            <LeadsSection funnel={live.data.funnel} leads={live.data.leads} csvName={csv("leads")} />
-            <AgentsSection agents={live.data.agents} months={live.data.months} csvName={csv("agent-calls")} />
+            <CallbacksSection data={data} />
+            <HotLeadsSection data={data.hotLeads} />
+            <BookingSection rows={data.speedVsBooking} />
+            <CampaignsSection rows={data.campaigns} csvName={csv("campaigns")} />
+            <LeadsSection funnel={data.funnel} leads={data.leads} csvName={csv("leads")} />
+            <AgentsSection agents={data.agents} months={data.months} csvName={csv("agent-calls")} />
           </div>
           <SourceNote source="ServiceTitan calls, jobs, invoices and campaigns, refreshed every minute" className="mt-6" />
         </>

@@ -52,6 +52,8 @@ export interface TrendPoint {
   start: number;
   label: string;
   us: number;
+  /** Ticked done by hand on the Callbacks page (applied in the browser, see ticks.ts) */
+  hand: number;
   customer: number;
   open: number;
 }
@@ -73,7 +75,10 @@ export interface CampaignRow {
   paid: number;
 }
 
-export type LeadOutcome = "Answered" | "We called back" | "They called us" | "Still open";
+export type LeadOutcome = "Answered" | "We called back" | "They called us" | "Done by hand" | "Still open";
+
+/** What happened to a call back, by the data alone (before Done ticks) */
+export type CallbackOutcome = "us" | "customer" | "open";
 
 export interface LeadRow {
   callId: number;
@@ -113,7 +118,10 @@ export interface StatsData {
     invoiced: number;
     paid: number;
   };
-  outcomes: { us: number; customer: number; open: number };
+  /** hand: ticked done by hand on the Callbacks page (applied in the browser, see ticks.ts) */
+  outcomes: { us: number; customer: number; hand: number; open: number };
+  /** Every call back in the range, so the browser can apply the same Done ticks as the Callbacks page */
+  callbacks: { callId: number; at: number; outcome: CallbackOutcome }[];
   usSpeed: { buckets: Bucket[]; medianMs: number | null };
   customerSpeed: { buckets: Bucket[]; medianMs: number | null };
   trend: { unit: "hour" | "day"; points: TrendPoint[] };

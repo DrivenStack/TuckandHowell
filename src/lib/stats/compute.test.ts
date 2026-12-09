@@ -53,7 +53,8 @@ describe("call back outcomes", () => {
       call({ from: "8645550202", at: T0 + 2 * 60 * MIN, agentName: "Padgett, Mikala", callType: "Unbooked" }),
       call({ from: "8645550303", callType: "Abandoned" }),
     ]);
-    expect(s.outcomes).toEqual({ us: 1, customer: 1, open: 1 });
+    expect(s.outcomes).toEqual({ us: 1, customer: 1, hand: 0, open: 1 });
+    expect(s.callbacks.map((c) => c.outcome).sort()).toEqual(["customer", "open", "us"]);
     expect(s.usSpeed.medianMs).toBe(10 * MIN);
     expect(s.usSpeed.buckets.find((b) => b.id === "15m")?.count).toBe(1);
     expect(s.customerSpeed.medianMs).toBe(2 * 60 * MIN);

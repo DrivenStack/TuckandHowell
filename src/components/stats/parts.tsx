@@ -8,6 +8,7 @@ import { InfoTip } from "@/components/common/page";
 
 export const OUTCOME = {
   us: { label: "We called back", color: "var(--outcome-us)" },
+  hand: { label: "Done by hand", color: "var(--outcome-hand)" },
   customer: { label: "They called us", color: "var(--outcome-customer)" },
   open: { label: "Still open", color: "var(--outcome-open)" },
 } as const;

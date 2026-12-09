@@ -71,7 +71,7 @@ Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only
 
 | Section | How it is worked out |
 |---|---|
-| Call backs | Same rules as the Callbacks page: each call back needed ends as **we called back**, **they called us** or **still open**, with how long it took. |
+| Call backs | Same rules as the Callbacks page: each call back needed ends as **we called back**, **they called us**, **done by hand** or **still open**, with how long it took. The Done ticks from the Callbacks page count here too (`src/lib/stats/ticks.ts`), so "still open" always equals Callback needed for the same date range. |
 | Call back time vs booking rate | Calls we called back, grouped by how fast. Booked means a job for that customer, or a Booked call with that number, within 3 days of the call back. Groups with fewer than 5 calls are left out of the headline and flagged in the tooltip. |
 | Campaigns | The call's campaign in ServiceTitan, or else the campaign that owns the dialed tracking number. Jobs, invoiced and paid come from the job's campaign. |
 | Lead to invoice | A lead is a Booked or Unbooked lead call, or a call back needed. Its job is the job ServiceTitan links to the call, or else the customer's first job within 3 days. Paid = invoice total minus balance. |
