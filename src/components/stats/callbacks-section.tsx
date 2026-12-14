@@ -5,113 +5,110 @@ import { ArrowRight } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtElapsed, fmtInt, fmtPct, ratio } from "@/lib/format";
 import type { Bucket, StatsData, TrendPoint } from "@/lib/stats/types";
+import { cn } from "@/lib/utils";
 import { axisProps, ChartBox, ChartLegend, cursorFill, gridProps, makeTooltip } from "@/components/charts/kit";
-import { BarRow, LEVEL_COLOR, Note, OUTCOME, Panel, Swatch } from "./parts";
+import { InfoTip } from "@/components/common/page";
+import { BarRow, LEVEL_COLOR, MoreDetails, OUTCOME, Panel, Swatch } from "./parts";
+
+/** Plain names for the outcomes, as a person would say them */
+const SAY = {
+  us: "We called them back",
+  hand: "Ticked done by hand",
+  customer: "They called us again",
+  open: "Still waiting for a call",
+} as const;
+
+type Key = keyof typeof SAY;
 
 export function CallbacksSection({ data }: { data: StatsData }) {
   const { outcomes, usSpeed, customerSpeed, trend } = data;
   const total = outcomes.us + outcomes.hand + outcomes.customer + outcomes.open;
+  const keys: Key[] = (["us", "hand", "customer", "open"] as const).filter((k) => k !== "hand" || outcomes.hand > 0);
+
+  const cards: Record<Key, { line: string; info: string }> = {
+    us: {
+      line: usSpeed.medianMs !== null ? `Usually within ${fmtElapsed(usSpeed.medianMs)}` : "None yet",
+      info: "Someone called the number back within 3 days. Time is counted from 7 am for calls that came in overnight.",
+    },
+    hand: { line: "On the Callbacks page", info: "Someone ticked the call done by hand on the Callbacks page." },
+    customer: {
+      line: customerSpeed.medianMs !== null ? `Usually after ${fmtElapsed(customerSpeed.medianMs)}` : "None",
+      info: "We had not called them yet; they called again and a CSR answered, so it is sorted.",
+    },
+    open: { line: outcomes.open ? "Call them now" : "Everyone has been called", info: "Nobody has called the number, and the caller has not reached a CSR." },
+  };
 
   return (
     <Panel
       id="callbacks"
       title="Call backs"
-      question={`${fmtInt(total)} calls needed a call back. What happened to them?`}
-      info="Calls nobody answered (Abandoned, Missed) and call back requests tagged by Broccoli AI. Done when we call the number within 3 days, or the caller calls again and a CSR answers. Done ticks on the Callbacks page count here too, so both pages show the same numbers."
+      question="Callers nobody answered, or who asked us to call them back."
+      info="Missed and abandoned calls nobody answered, and call back requests Broccoli AI tagged. Same numbers as the Callbacks page, including the Done ticks."
     >
       {total === 0 ? (
         <p className="text-small text-muted-foreground">No call backs were needed in this period.</p>
       ) : (
         <>
-          <SplitBar outcomes={outcomes} total={total} />
-          <div className="mt-6 grid gap-4 lg:grid-cols-3">
-            <QuestionCard
-              color={OUTCOME.us.color}
-              question="Did we call them back?"
-              count={outcomes.us}
-              total={total}
-              headline={usSpeed.medianMs !== null ? `Typical wait for our call: ${fmtElapsed(usSpeed.medianMs)}` : "No call backs from us yet"}
-              hint="Counted from when we open (7 am) for calls that came in overnight."
-              buckets={usSpeed.buckets}
-            />
-            <QuestionCard
-              color={OUTCOME.customer.color}
-              question="Did they call us back?"
-              count={outcomes.customer}
-              total={total}
-              headline={customerSpeed.medianMs !== null ? `Typically called again after ${fmtElapsed(customerSpeed.medianMs)}` : "No caller has called us back"}
-              hint="We had not called them yet; they called again and a CSR answered."
-              buckets={customerSpeed.buckets}
-            />
-            <OpenCard count={outcomes.open} total={total} hand={outcomes.hand} />
+          <p className="text-body">
+            <strong className="num font-semibold">{fmtInt(total)}</strong> {total === 1 ? "caller needed" : "callers needed"} a call back.{" "}
+            {outcomes.open ? (
+              <>
+                <strong className="num font-semibold text-alarm">{fmtInt(outcomes.open)}</strong> {outcomes.open === 1 ? "is" : "are"} still waiting.
+              </>
+            ) : (
+              "Every one of them has been handled."
+            )}
+          </p>
+
+          <div className="mt-4 flex h-5 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={keys.map((k) => `${SAY[k]}: ${outcomes[k]}`).join(", ")}>
+            {keys
+              .filter((k) => outcomes[k] > 0)
+              .map((k) => (
+                <div key={k} className="h-full first:rounded-l-full last:rounded-r-full" style={{ width: `${(outcomes[k] / total) * 100}%`, background: OUTCOME[k].color }} title={`${SAY[k]}: ${outcomes[k]}`} />
+              ))}
           </div>
-          <Trend points={trend.points} unit={trend.unit} />
+
+          <div className={cn("mt-5 grid gap-3", keys.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
+            {keys.map((k) => (
+              <div key={k} className={cn("flex min-w-0 flex-col rounded-[12px] border p-4", k === "open" && outcomes.open ? "border-alarm/40 bg-alarm-tint/40" : "border-line")}>
+                <p className="flex items-center gap-2 text-small font-medium">
+                  <Swatch color={OUTCOME[k].color} />
+                  <span className="min-w-0">{SAY[k]}</span>
+                  <InfoTip text={cards[k].info} label={SAY[k]} />
+                </p>
+                <p className="mt-2 flex items-baseline gap-2">
+                  <span className={cn("num text-[2rem] leading-none font-semibold tracking-[-0.03em]", k === "open" && outcomes.open && "text-alarm")}>{fmtInt(outcomes[k])}</span>
+                  <span className="num text-small text-muted-foreground">{fmtPct(ratio(outcomes[k], total))}</span>
+                </p>
+                <p className="mt-1.5 text-caption text-muted-foreground">{cards[k].line}</p>
+                {k === "open" && outcomes.open ? (
+                  <Link href="/callbacks" className="mt-3 inline-flex h-9 w-fit items-center gap-1.5 rounded-[10px] border border-line-strong bg-panel px-3 text-small font-medium hover:bg-subtle">
+                    See who
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <MoreDetails label="how long it took, day by day">
+            <div className="grid gap-6 md:grid-cols-2">
+              <Speed title="How long callers waited for our call" buckets={usSpeed.buckets} />
+              <Speed title="How long until they called us again" buckets={customerSpeed.buckets} />
+            </div>
+            <Trend points={trend.points} unit={trend.unit} keys={keys} />
+          </MoreDetails>
         </>
       )}
     </Panel>
   );
 }
 
-/** One bar split into the three outcomes, labeled */
-function SplitBar({ outcomes, total }: { outcomes: StatsData["outcomes"]; total: number }) {
-  // "Done by hand" only shows up when someone ticked a call back done on the Callbacks page
-  const parts = (["us", "hand", "customer", "open"] as const).filter((k) => k !== "hand" || outcomes.hand > 0).map((k) => ({ k, n: outcomes[k], ...OUTCOME[k] }));
-  return (
-    <div>
-      <div className="flex h-4 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={parts.map((p) => `${p.label}: ${p.n}`).join(", ")}>
-        {parts
-          .filter((p) => p.n > 0)
-          .map((p) => (
-            <div key={p.k} className="h-full first:rounded-l-full last:rounded-r-full" style={{ width: `${(p.n / total) * 100}%`, background: p.color }} title={`${p.label}: ${p.n}`} />
-          ))}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-small">
-        {parts.map((p) => (
-          <li key={p.k} className="flex items-center gap-2">
-            <Swatch color={p.color} />
-            <span className="text-muted-foreground">{p.label}</span>
-            <span className="num font-semibold">{fmtInt(p.n)}</span>
-            <span className="num text-muted-foreground">({fmtPct(ratio(p.n, total))})</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function QuestionCard({
-  color,
-  question,
-  count,
-  total,
-  headline,
-  hint,
-  buckets,
-}: {
-  color: string;
-  question: string;
-  count: number;
-  total: number;
-  headline: string;
-  hint: string;
-  buckets: Bucket[];
-}) {
+function Speed({ title, buckets }: { title: string; buckets: Bucket[] }) {
   const max = Math.max(1, ...buckets.map((b) => b.count));
   return (
-    <div className="flex min-w-0 flex-col rounded-[12px] border border-line p-4">
-      <p className="flex items-center gap-2 text-small font-medium">
-        <Swatch color={color} />
-        {question}
-      </p>
-      <p className="mt-2 flex items-baseline gap-2">
-        <span className="num text-[2rem] leading-none font-semibold tracking-[-0.03em]">{fmtInt(count)}</span>
-        <span className="num text-small text-muted-foreground">
-          of {fmtInt(total)} · {fmtPct(ratio(count, total))}
-        </span>
-      </p>
-      <p className="mt-1.5 text-small">{headline}</p>
-      <p className="mt-0.5 text-caption text-muted-foreground">{hint}</p>
-      <p className="mt-4 mb-2 text-caption font-medium text-muted-foreground">How long it took</p>
+    <div className="min-w-0">
+      <p className="mb-3 text-small font-medium">{title}</p>
       <ul className="space-y-2.5">
         {buckets.map((b) => (
           <BarRow key={b.id} label={b.label} value={fmtInt(b.count)} share={b.count / max} color={LEVEL_COLOR[b.level]} />
@@ -121,72 +118,45 @@ function QuestionCard({
   );
 }
 
-function OpenCard({ count, total, hand }: { count: number; total: number; hand: number }) {
-  return (
-    <div className="flex min-w-0 flex-col rounded-[12px] border border-line p-4">
-      <p className="flex items-center gap-2 text-small font-medium">
-        <Swatch color={OUTCOME.open.color} />
-        Is the call back still open?
-      </p>
-      <p className="mt-2 flex items-baseline gap-2">
-        <span className="num text-[2rem] leading-none font-semibold tracking-[-0.03em]" style={{ color: count ? "var(--alarm)" : undefined }}>
-          {fmtInt(count)}
-        </span>
-        <span className="num text-small text-muted-foreground">
-          of {fmtInt(total)} · {fmtPct(ratio(count, total))}
-        </span>
-      </p>
-      <p className="mt-1.5 text-small">{count ? `${count === 1 ? "1 caller has" : `${fmtInt(count)} callers have`} not been called back yet.` : "Everyone has been called back."}</p>
-      <p className="mt-0.5 text-caption text-muted-foreground">
-        Nobody has called the number, and the caller has not reached a CSR.
-        {hand ? ` ${fmtInt(hand)} more ${hand === 1 ? "was" : "were"} ticked done by hand on the Callbacks page.` : ""}
-      </p>
-      <div className="mt-4 flex flex-1 items-end">
-        <Link
-          href="/callbacks"
-          className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-small font-medium hover:bg-subtle"
-        >
-          See them in Callbacks
-          <ArrowRight className="size-4" aria-hidden />
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 const TrendTip = makeTooltip<TrendPoint>((p) => ({
   title: p.label,
   rows: [
-    { label: OUTCOME.us.label, value: fmtInt(p.us), color: OUTCOME.us.color },
-    ...(p.hand ? [{ label: OUTCOME.hand.label, value: fmtInt(p.hand), color: OUTCOME.hand.color }] : []),
-    { label: OUTCOME.customer.label, value: fmtInt(p.customer), color: OUTCOME.customer.color },
-    { label: OUTCOME.open.label, value: fmtInt(p.open), color: OUTCOME.open.color },
+    { label: SAY.us, value: fmtInt(p.us), color: OUTCOME.us.color },
+    ...(p.hand ? [{ label: SAY.hand, value: fmtInt(p.hand), color: OUTCOME.hand.color }] : []),
+    { label: SAY.customer, value: fmtInt(p.customer), color: OUTCOME.customer.color },
+    { label: SAY.open, value: fmtInt(p.open), color: OUTCOME.open.color },
     { label: "Total", value: fmtInt(p.us + p.hand + p.customer + p.open), strong: true },
   ],
 }));
 
-function Trend({ points, unit }: { points: TrendPoint[]; unit: "hour" | "day" }) {
+function Trend({ points, unit, keys }: { points: TrendPoint[]; unit: "hour" | "day"; keys: Key[] }) {
   if (points.length < 2) return null;
-  const keys = (["us", "hand", "customer", "open"] as const).filter((k) => k !== "hand" || points.some((p) => p.hand > 0));
   return (
     <div className="mt-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-small font-medium">Call backs needed, by {unit}</p>
-        <ChartLegend items={keys.map((k) => ({ label: OUTCOME[k].label, color: OUTCOME[k].color }))} />
+        <ChartLegend items={keys.map((k) => ({ label: SAY[k], color: OUTCOME[k].color }))} />
       </div>
-      <ChartBox height={220} label={`Stacked bars of call backs needed per ${unit}, split by outcome.`}>
+      <ChartBox height={220} label={`Stacked bars of call backs needed per ${unit}, split by what happened.`}>
         <BarChart data={points} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap="22%">
           <CartesianGrid {...gridProps} />
           <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={16} />
           <YAxis {...axisProps} allowDecimals={false} width={32} />
           <Tooltip content={TrendTip} cursor={cursorFill} wrapperStyle={{ zIndex: 20 }} />
-          <Bar dataKey="us" stackId="a" fill={OUTCOME.us.color} stroke="var(--panel)" strokeWidth={1} isAnimationActive={false} />
-          {keys.includes("hand") ? <Bar dataKey="hand" stackId="a" fill={OUTCOME.hand.color} stroke="var(--panel)" strokeWidth={1} isAnimationActive={false} /> : null}
-          <Bar dataKey="customer" stackId="a" fill={OUTCOME.customer.color} stroke="var(--panel)" strokeWidth={1} isAnimationActive={false} />
-          <Bar dataKey="open" stackId="a" fill={OUTCOME.open.color} stroke="var(--panel)" strokeWidth={1} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          {keys.map((k, i) => (
+            <Bar
+              key={k}
+              dataKey={k}
+              stackId="a"
+              fill={OUTCOME[k].color}
+              stroke="var(--panel)"
+              strokeWidth={1}
+              radius={i === keys.length - 1 ? [4, 4, 0, 0] : undefined}
+              isAnimationActive={false}
+            />
+          ))}
         </BarChart>
       </ChartBox>
-      <Note>Each bar counts the calls that came in that {unit}, colored by what happened to them since.</Note>
     </div>
   );
 }

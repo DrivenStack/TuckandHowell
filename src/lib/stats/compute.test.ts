@@ -133,6 +133,7 @@ describe("agents", () => {
   it("counts the calls each agent picked up and how many of them were booked, per month", () => {
     const s = run([
       call({ callType: "Booked", agentName: "Small, Lexa" }),
+      call({ callType: "Unbooked", agentName: "Small, Lexa", from: "8645550909" }),
       call({ callType: "Excused", agentName: "Small, Lexa" }),
       call({ callType: "NotLead", agentName: "Small, Lexa" }),
       // Calls she made and calls nobody answered are not picked up
@@ -140,8 +141,9 @@ describe("agents", () => {
       call({ callType: "Abandoned" }),
     ]);
     const lexa = s.agents.find((a) => a.name === "Lexa Small")!;
-    expect([lexa.pickedUp, lexa.booked]).toEqual([3, 1]);
-    expect(lexa.months["2026-11"]).toEqual({ pickedUp: 3, booked: 1 });
+    // 4 picked up, 2 of them lead calls (Booked, Unbooked), 1 booked
+    expect([lexa.pickedUp, lexa.leadCalls, lexa.booked]).toEqual([4, 2, 1]);
+    expect(lexa.months["2026-11"]).toEqual({ pickedUp: 4, leadCalls: 2, booked: 1 });
     expect(s.agents).toHaveLength(1);
     expect(s.months.map((m) => m.key)).toEqual(["2026-11"]);
   });

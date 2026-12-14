@@ -6,7 +6,7 @@ import { fmtInt, fmtPct, fmtUsd, ratio } from "@/lib/format";
 import { fmt, fmtTime } from "@/lib/time";
 import type { LeadOutcome, LeadRow, StatsData } from "@/lib/stats/types";
 import { DataTable, type Col } from "@/components/common/data-table";
-import { BarRow, Note, OUTCOME, Panel, Swatch, Tile } from "./parts";
+import { BarRow, MoreDetails, OUTCOME, Panel, Swatch, Tile } from "./parts";
 
 const OUTCOME_COLOR: Record<LeadOutcome, string> = {
   Answered: "var(--line-strong)",
@@ -22,10 +22,10 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
   const [show, setShow] = useState<Show>("job");
   const rows = leads.filter((l) => (show === "job" ? l.job : show === "invoiced" ? l.invoiced > 0 : true));
   const steps = [
-    { label: "Leads", n: funnel.leads, detail: "Lead calls (typed Booked or Unbooked) and calls we owed a call back" },
-    { label: "Talked to us", n: funnel.reached, detail: "Answered, or later called back by us or by them" },
-    { label: "Job booked", n: funnel.jobs, detail: "Booked on the call, or for the same customer within 3 days" },
-    { label: "Invoiced", n: funnel.invoicedJobs, detail: "The job has an invoice with an amount" },
+    { label: "Leads", n: funnel.leads, detail: "Callers who wanted work, or needed a call back" },
+    { label: "Talked to us", n: funnel.reached, detail: "We spoke with them" },
+    { label: "Job booked", n: funnel.jobs, detail: "A job was booked for them" },
+    { label: "Invoiced", n: funnel.invoicedJobs, detail: "The job has been invoiced" },
   ];
 
   const columns: Col<LeadRow>[] = [
@@ -117,8 +117,8 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
     <Panel
       id="leads"
       title="Lead to invoice"
-      question="Follow every lead from the campaign it came from, through the call back, to the job and what the customer paid."
-      info="A lead's job is the job booked on that call, or the first job created for the same customer within 3 days after it. Each job counts once. Invoiced is the job's invoice total; paid is that total minus what is still owed."
+      question="How many callers became paying customers?"
+      info="A lead is a caller who wanted work, or a caller we owed a call back. Their job is the job booked on that call, or the first job created for the same customer within 3 days after it ('later' in the table). Each job counts once. Invoiced is the job's invoice total; paid is that total minus what is still owed. Jobs that are not finished yet may have no invoice."
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <ul className="space-y-4" aria-label="From lead to invoice">
@@ -144,13 +144,14 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
           <Tile
             label="Average per booked lead"
             value={fmtUsd(ratio(funnel.invoiced, funnel.jobs))}
-            sub="Invoiced ÷ leads with a job"
+            sub="Per lead that booked a job"
             className="col-span-2 lg:col-span-1"
           />
         </div>
       </div>
 
-      <div className="mt-8 mb-3 flex flex-wrap items-center justify-between gap-3">
+      <MoreDetails label="each lead">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-small font-medium">Each lead</p>
         <div className="flex rounded-[10px] border border-line-strong p-0.5" role="radiogroup" aria-label="Show leads">
           {(
@@ -175,7 +176,7 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
         </div>
       </div>
       <DataTable caption="Leads" rows={rows} columns={columns} csvColumns={csvColumns} rowKey={(r) => String(r.callId)} pageSize={15} csvName={csvName} />
-      <Note>Jobs that are not finished yet may have no invoice. &quot;Later&quot; means the job was booked for the same customer within 3 days, not on the call itself.</Note>
+      </MoreDetails>
     </Panel>
   );
 }

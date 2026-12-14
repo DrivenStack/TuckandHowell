@@ -48,8 +48,8 @@ export function BookingSection({ rows }: { rows: SpeedBookingRow[] }) {
   return (
     <Panel
       id="booking"
-      title="Call back time vs booking rate"
-      question="When we call back faster, do more callers book a job?"
+      title="Does calling back faster win more jobs?"
+      question="Booking rate by how long the caller waited for our call back."
       info="Our call backs, grouped by how long the caller waited (from 7 am for overnight calls). Booked: a job was created for the customer, or a call with their number was typed Booked, within 3 days of the missed call."
     >
       {total === 0 ? (
@@ -78,10 +78,7 @@ export function BookingSection({ rows }: { rows: SpeedBookingRow[] }) {
               </Bar>
             </BarChart>
           </ChartBox>
-          <Note>
-            Under each bar: bookings out of call backs in that group.{" "}
-            {comparable.length < rows.length ? `Groups with fewer than ${MIN_SAMPLE} call backs are too small to compare; pick a longer date range for a clearer picture.` : null}
-          </Note>
+          {comparable.length < rows.length ? <Note>Groups with fewer than {MIN_SAMPLE} call backs are too small to compare. Pick a longer date range for a clearer picture.</Note> : null}
         </>
       )}
     </Panel>

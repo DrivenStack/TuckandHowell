@@ -60,8 +60,8 @@ export function CallbacksView() {
         title="Callbacks"
         description={
           view === "hot"
-            ? "Callers who asked for new work, were picked up, and did not book (ServiceTitan call type Unbooked), live from ServiceTitan. Each lead stays hot for 7 days, then turns lost; it turns booked as soon as a job or a booked call follows."
-            : "Every missed or abandoned call and every call back request, live from ServiceTitan. Callback needed shows the calls nobody has called back yet; once someone calls back, the row turns done and leaves the list. Choose All to see every call."
+            ? "Callers who wanted new work but did not book. Call them within 7 days."
+            : "Callers we still need to call back, live from ServiceTitan."
         }
         actions={
           <DateRangePicker

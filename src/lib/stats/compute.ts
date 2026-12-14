@@ -218,7 +218,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   const agent = (name: string) => {
     let a = agents.get(name);
     if (!a) {
-      a = { name, pickedUp: 0, booked: 0, months: {} };
+      a = { name, pickedUp: 0, leadCalls: 0, booked: 0, months: {} };
       agents.set(name, a);
     }
     return a;
@@ -227,9 +227,13 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   for (const c of inbound) {
     if (!c.agentName) continue;
     const a = agent(personName(c.agentName));
-    const m = (a.months[monthKey(c.at)] ??= { pickedUp: 0, booked: 0 });
+    const m = (a.months[monthKey(c.at)] ??= { pickedUp: 0, leadCalls: 0, booked: 0 });
     a.pickedUp++;
     m.pickedUp++;
+    if (c.callType === "Booked" || c.callType === "Unbooked") {
+      a.leadCalls++;
+      m.leadCalls++;
+    }
     if (c.callType === "Booked") {
       a.booked++;
       m.booked++;

@@ -1,7 +1,8 @@
 "use client";
 
 /** Building blocks shared by the Stats sections: panels, labeled bar rows, tiles. */
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtInt } from "@/lib/format";
 import { InfoTip } from "@/components/common/page";
@@ -111,5 +112,44 @@ export function PairBar({ value, max, color, label }: { value: number; max: numb
         <span className="font-medium text-ink">{fmtInt(value)}</span> <span className="text-muted-foreground">{label}</span>
       </span>
     </div>
+  );
+}
+
+/** Extra detail, hidden until asked for: a "Show ..." button that opens it in place */
+export function MoreDetails({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={cn("mt-6", className)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+        className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-small font-medium hover:bg-subtle"
+      >
+        <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
+        {open ? "Hide" : "Show"} {label}
+      </button>
+      {open ? (
+        <div id={id} className="mt-5">
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The green-to-red performance scale, as a key */
+export function PerformanceKey({ items }: { items: { color: string; label: string }[] }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-caption text-muted-foreground" aria-label="Color key">
+      {items.map((i) => (
+        <li key={i.label} className="flex items-center gap-1.5">
+          <Swatch color={i.color} />
+          {i.label}
+        </li>
+      ))}
+    </ul>
   );
 }

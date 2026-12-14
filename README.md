@@ -2,7 +2,7 @@
 
 A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
 
-- **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how many calls each agent picked up and booked per month. To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
+- **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how each agent performs (green to red). To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
 - **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`).
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
@@ -75,7 +75,7 @@ Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only
 | Call back time vs booking rate | Calls we called back, grouped by how fast. Booked means a job for that customer, or a Booked call with that number, within 3 days of the call back. Groups with fewer than 5 calls are left out of the headline and flagged in the tooltip. |
 | Campaigns | The call's campaign in ServiceTitan, or else the campaign that owns the dialed tracking number. Jobs, invoiced and paid come from the job's campaign. |
 | Lead to invoice | A lead is a Booked or Unbooked lead call, or a call back needed. Its job is the job ServiceTitan links to the call, or else the customer's first job within 3 days. Paid = invoice total minus balance. |
-| Calls by agent | Incoming calls each agent picked up (any type), and how many of them were typed Booked, per month, with the booking rate. Calls the agent made are not counted. |
+| Team performance | Each agent's booking rate: calls booked ÷ calls where the caller wanted work (ServiceTitan lead calls, typed Booked or Unbooked). Colored green to red: 85%+ Excellent, 75–84% Good, 65–74% OK, 50–64% Low, under 50% Needs attention; fewer than 5 such calls is not rated. Cut-offs in `src/lib/stats/performance.ts`. Calls picked up and a month-by-month table are under "Show the table". |
 
 ## The rules
 

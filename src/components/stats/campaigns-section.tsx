@@ -6,7 +6,7 @@ import { fmtInt, fmtPct, fmtUsd } from "@/lib/format";
 import type { CampaignRow } from "@/lib/stats/types";
 import { ChartLegend } from "@/components/charts/kit";
 import { DataTable, type Col } from "@/components/common/data-table";
-import { Note, PairBar, Panel } from "./parts";
+import { MoreDetails, PairBar, Panel } from "./parts";
 
 const CALLS = "var(--series-ai)";
 const JOBS = "var(--series-csr)";
@@ -58,8 +58,8 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
     <Panel
       id="campaigns"
       title="Campaigns"
-      question="Which marketing campaigns bring calls, and how many of them turn into booked jobs?"
-      info="Each call is matched to the campaign ServiceTitan put on it, or else to the campaign whose tracking number was dialed. Lead calls are calls typed Booked or Unbooked; conversion is booked ÷ lead calls. Jobs booked are jobs created in this period with that campaign; invoiced and paid come from their invoices."
+      question="Which marketing brings calls, and which brings booked jobs?"
+      info={`Each call is matched to the campaign ServiceTitan put on it, or else to the campaign whose tracking number was dialed. Lead calls are calls typed Booked or Unbooked; conversion is booked ÷ lead calls. Jobs booked are jobs created in these dates with that campaign; invoiced and paid come from their invoices.${none && none.calls ? ` ${none.calls} calls had no campaign; almost all are typed Not a lead (spam, vendors, existing customers on the main line).` : ""}`}
     >
       {named.length === 0 ? (
         <p className="text-small text-muted-foreground">No campaign calls or jobs in this period.</p>
@@ -106,15 +106,9 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
               </li>
             ))}
           </ul>
-          <Note>
-            {none && none.calls
-              ? `${fmtInt(none.calls)} calls had no campaign; almost all of them are typed Not a lead (spam, vendors, existing customers on the main line). `
-              : null}
-            The table below lists every campaign. Export it to CSV for a spreadsheet.
-          </Note>
-          <div className="mt-5">
+          <MoreDetails label={`all ${fmtInt(rows.length)} campaigns`}>
             <DataTable caption="Campaigns" rows={rows} columns={columns} rowKey={(r) => r.key} initialSort={{ id: "jobs", desc: true }} pageSize={10} csvName={csvName} />
-          </div>
+          </MoreDetails>
         </>
       )}
     </Panel>

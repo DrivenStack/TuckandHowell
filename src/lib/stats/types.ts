@@ -97,6 +97,8 @@ export interface LeadRow {
 export interface AgentCounts {
   /** Inbound calls the agent picked up */
   pickedUp: number;
+  /** Of those, lead calls: the caller wanted work (typed Booked or Unbooked) */
+  leadCalls: number;
   /** Of those, calls typed Booked */
   booked: number;
 }
