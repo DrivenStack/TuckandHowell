@@ -102,7 +102,11 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
         {[
           { label: "Hot leads", value: fmtInt(s.hot), sub: `Not booked yet, under ${HOT_LEAD_DAYS} days old`, tone: s.hot ? "text-warm-text" : undefined },
           { label: "Not called yet", value: fmtInt(s.notCalled), sub: "Hot leads with no follow-up call from us", tone: s.notCalled ? "text-alarm" : undefined },
-          { label: "Booked", value: fmtInt(s.booked), sub: `${fmtPct(ratio(s.booked, s.total))} of ${fmtInt(s.total)} leads · ${rangeLabel}`, tone: undefined },
+          { label: "Booked", value: fmtInt(s.booked), sub: (
+              <>
+                {fmtPct(ratio(s.booked, s.total))} of {fmtInt(s.total)} leads<span className="hidden lg:inline"> · {rangeLabel}</span>
+              </>
+            ), tone: undefined },
           { label: "Lost", value: fmtInt(s.lost), sub: `Not booked within ${HOT_LEAD_DAYS} days`, tone: undefined },
         ].map((c, i) => (
           <div key={c.label} className={cn("p-5 sm:p-6", i % 2 === 0 && "border-r border-line", i < 2 && "border-b border-line sm:border-b-0", i === 1 && "sm:border-r")}>

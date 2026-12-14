@@ -349,7 +349,7 @@ function Callbacks({
 
       <section aria-label="Summary" className="mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-hero)] border border-line bg-panel sm:grid-cols-4">
         {[
-          { label: "Call backs owed", value: all.length, sub: rangeLabel, tone: undefined },
+          { label: "Call backs owed", value: all.length, sub: <span className="hidden lg:inline">{rangeLabel}</span>, tone: undefined },
           { label: "Callback needed", value: open, sub: open ? "Nobody has called back yet" : "All handled", tone: open ? "text-alarm" : undefined },
           { label: "Reached a CSR", value: reached, sub: `Spoke ${REACHED_MIN_SECONDS} sec or more, or called in`, tone: undefined },
           { label: "Done", value: all.length - open, sub: "Called back, customer called us, or ticked by hand", tone: undefined },

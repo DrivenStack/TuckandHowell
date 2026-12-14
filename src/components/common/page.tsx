@@ -27,7 +27,8 @@ export function PageHeader({
 }) {
   return (
     <div className={cn("mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8", className)}>
-      <div className="min-w-0">
+      {/* On small screens the tab bar already names the page, so the title and its line are for screen readers only */}
+      <div className="min-w-0 max-lg:sr-only">
         <h1 className="text-[1.5rem] leading-8 font-semibold tracking-[-0.015em] sm:text-title">{title}</h1>
         <p className="mt-1 max-w-2xl text-body text-muted-foreground">{description}</p>
       </div>

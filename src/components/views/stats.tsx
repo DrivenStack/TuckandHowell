@@ -92,7 +92,7 @@ function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
   const t = data.totals;
   const open = data.outcomes.open;
   const tiles: { label: string; value: string; sub: ReactNode }[] = [
-    { label: "Calls in", value: fmtInt(t.inboundCalls), sub: rangeLabel },
+    { label: "Calls in", value: fmtInt(t.inboundCalls), sub: <span className="hidden lg:inline">{rangeLabel}</span> },
     {
       label: "Call backs needed",
       value: fmtInt(t.callbacksOwed),
