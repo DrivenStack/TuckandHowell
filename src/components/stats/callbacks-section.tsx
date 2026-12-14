@@ -80,7 +80,7 @@ export function CallbacksSection({ data }: { data: StatsData }) {
                   <span className={cn("num text-[2rem] leading-none font-semibold tracking-[-0.03em]", k === "open" && outcomes.open && "text-alarm")}>{fmtInt(outcomes[k])}</span>
                   <span className="num text-small text-muted-foreground">{fmtPct(ratio(outcomes[k], total))}</span>
                 </p>
-                <p className="mt-1.5 text-caption text-muted-foreground">{cards[k].line}</p>
+                <p className="mt-1.5 hidden text-caption text-muted-foreground lg:block">{cards[k].line}</p>
                 {k === "open" && outcomes.open ? (
                   <Link href="/callbacks" className="mt-3 inline-flex h-9 w-fit items-center gap-1.5 rounded-[10px] border border-line-strong bg-panel px-3 text-small font-medium hover:bg-subtle">
                     See who

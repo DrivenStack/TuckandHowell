@@ -6,7 +6,7 @@ import { fmtInt, fmtPct, fmtUsd } from "@/lib/format";
 import type { CampaignRow } from "@/lib/stats/types";
 import { ChartLegend } from "@/components/charts/kit";
 import { DataTable, type Col } from "@/components/common/data-table";
-import { MoreDetails, PairBar, Panel } from "./parts";
+import { BarRow, MoreDetails, PairBar, Panel } from "./parts";
 
 const CALLS = "var(--series-ai)";
 const JOBS = "var(--series-csr)";
@@ -23,6 +23,8 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
   const named = rows.filter((r) => r.key !== "none");
   const top = [...named].sort((a, b) => b[sort] - a[sort] || b.calls - a.calls).slice(0, 10);
   const max = Math.max(1, ...top.map((r) => Math.max(r.calls, r.jobs)));
+  const small = top.slice(0, 5);
+  const smallMax = Math.max(1, ...small.map((r) => r[sort]));
   const none = rows.find((r) => r.key === "none");
 
   const columns: Col<CampaignRow>[] = [
@@ -66,12 +68,15 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <ChartLegend
-              items={[
-                { label: "Calls", color: CALLS },
-                { label: "Jobs booked", color: JOBS },
-              ]}
-            />
+            <div className="hidden lg:block">
+              <ChartLegend
+                items={[
+                  { label: "Calls", color: CALLS },
+                  { label: "Jobs booked", color: JOBS },
+                ]}
+              />
+            </div>
+            <p className="text-small font-medium lg:hidden">Top {small.length} by</p>
             <div className="flex rounded-[10px] border border-line-strong p-0.5" role="radiogroup" aria-label="Top 10 by">
               {SORTS.map((s) => (
                 <button
@@ -87,10 +92,24 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
               ))}
             </div>
           </div>
-          <p className="mb-3 text-caption text-muted-foreground">Top {top.length} campaigns by {SORTS.find((s) => s.id === sort)!.label.toLowerCase()}</p>
-          <ul className="space-y-4" aria-label="Top campaigns">
+          {/* Small screens: the top 5, one bar each for the measure picked above */}
+          <ul className="space-y-3.5 lg:hidden" aria-label="Top campaigns">
+            {small.map((r) => (
+              <BarRow
+                key={r.key}
+                label={<span className="font-medium">{r.name}</span>}
+                value={sort === "invoiced" ? fmtUsd(r.invoiced) : `${fmtInt(r[sort])} ${sort === "jobs" ? "jobs" : "calls"}`}
+                share={r[sort] / smallMax}
+                color={sort === "calls" ? CALLS : JOBS}
+                title={r.name}
+              />
+            ))}
+          </ul>
+
+          <p className="mb-3 hidden text-caption text-muted-foreground lg:block">Top {top.length} campaigns by {SORTS.find((s) => s.id === sort)!.label.toLowerCase()}</p>
+          <ul className="hidden space-y-4 lg:block" aria-label="Top campaigns">
             {top.map((r) => (
-              <li key={r.key} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:items-center">
+              <li key={r.key} className="grid grid-cols-[minmax(0,15rem)_minmax(0,1fr)] items-center gap-x-4">
                 <div className="min-w-0">
                   <p className="truncate text-small font-medium" title={r.name}>
                     {r.name}

@@ -77,7 +77,8 @@ export function BarRow({
       <div className="mt-1 h-2 overflow-hidden rounded-full bg-subtle">
         <div className="h-full rounded-full" style={{ width: `${Math.max(share > 0 ? 2 : 0, Math.min(100, share * 100))}%`, background: color }} />
       </div>
-      {detail ? <p className="mt-1 text-caption text-muted-foreground">{detail}</p> : null}
+      {/* Extra words under a bar are left off small screens */}
+      {detail ? <p className="mt-1 hidden text-caption text-muted-foreground lg:block">{detail}</p> : null}
     </li>
   );
 }

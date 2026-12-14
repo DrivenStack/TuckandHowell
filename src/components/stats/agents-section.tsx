@@ -107,13 +107,41 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
             </p>
           ) : null}
 
-          <ul className="space-y-3" aria-label="Booking rate by agent">
+          {/* Small screens: one line per rated agent (name and rating) over its bar; the rest go in one line */}
+          <ul className="space-y-3.5 lg:hidden" aria-label="Booking rate by agent">
+            {judged.map((a) => {
+              const l = levelOf(a);
+              return (
+                <li key={a.name} className="min-w-0">
+                  <div className="flex items-baseline justify-between gap-3 text-small">
+                    <span className="min-w-0 truncate font-medium">{a.name}</span>
+                    <Rating v={a} />
+                  </div>
+                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-subtle" role="img" aria-label={`${a.name}: booked ${a.booked} of ${a.leadCalls}`}>
+                    <div className="h-full rounded-full" style={{ width: `${Math.max(2, rateOf(a) * 100)}%`, background: colorOf(l) }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {sorted.length > judged.length ? (
+            <p className="mt-4 text-caption text-muted-foreground lg:hidden">
+              Not rated (under {MIN_LEAD_CALLS} callers who wanted work):{" "}
+              {sorted
+                .filter((a) => levelOf(a) === null)
+                .map((a) => a.name)
+                .join(", ")}
+              .
+            </p>
+          ) : null}
+
+          <ul className="hidden space-y-3 lg:block" aria-label="Booking rate by agent">
             {sorted.map((a) => {
               const l = levelOf(a);
               return (
                 <li
                   key={a.name}
-                  className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)] sm:items-center"
+                  className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)] items-center gap-x-4"
                   title={`${a.name}: booked ${a.booked} of ${a.leadCalls} callers who wanted work. Picked up ${a.pickedUp} calls in all.`}
                 >
                   <p className="min-w-0">
@@ -123,7 +151,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
                   <div className="h-3 min-w-0 overflow-hidden rounded-full bg-subtle" role="img" aria-label={`${a.name}: ${l ? fmtPct(rateOf(a)) : "not rated"}`}>
                     {a.leadCalls ? <div className="h-full rounded-full" style={{ width: `${Math.max(2, rateOf(a) * 100)}%`, background: colorOf(l) }} /> : null}
                   </div>
-                  <p className="text-small sm:text-right">
+                  <p className="text-right text-small">
                     <Rating v={a} />
                     <span className="num block text-caption text-muted-foreground">
                       {a.leadCalls ? `Booked ${fmtInt(a.booked)} of ${fmtInt(a.leadCalls)} who wanted work` : "No callers wanted work"}
@@ -133,7 +161,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
               );
             })}
           </ul>
-          <div className="mt-5">
+          <div className="mt-5 hidden lg:block">
             <PerformanceKey
               items={[...PERFORMANCE_BANDS.map((b) => ({ color: LEVEL_COLOR[b.level], label: `${b.word} (${b.label})` })), { color: NO_LEVEL, label: `Too few to judge (under ${MIN_LEAD_CALLS})` }]}
             />
