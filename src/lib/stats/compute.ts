@@ -37,6 +37,11 @@ export function personName(name: string): string {
   return rest.length ? `${flipped} (${rest.join(" - ").trim().toLowerCase()})` : flipped;
 }
 
+/** People who pick up calls but are not call center agents: left out of Team performance.
+ *  Their calls still count in the company totals (calls in, campaigns, call backs). */
+const NOT_CALL_CENTER = new Set(["brandi pinell", "sam underwood"]);
+export const isCallCenterAgent = (name: string) => !NOT_CALL_CENTER.has(personName(name).toLowerCase());
+
 /** ServiceTitan status codes in plain words: "InProgress" -> "In progress" */
 export const words = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^(\w)(.*)$/, (_, a: string, b: string) => a + b.toLowerCase());
 
@@ -224,7 +229,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   };
   // Calls picked up: inbound calls with an agent on them. Booked: those typed Booked.
   for (const c of inbound) {
-    if (!c.agentName) continue;
+    if (!c.agentName || !isCallCenterAgent(c.agentName)) continue;
     const a = agent(personName(c.agentName));
     const m = (a.months[monthKey(c.at)] ??= { pickedUp: 0, leadCalls: 0, booked: 0 });
     a.pickedUp++;

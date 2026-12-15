@@ -132,6 +132,16 @@ describe("lead to invoice", () => {
 });
 
 describe("agents", () => {
+  it("leaves out people who are not in the call center, but keeps their calls in the totals", () => {
+    const s = run([
+      call({ agentName: "Pinell, Brandi", callType: "Excused" }),
+      call({ agentName: "Underwood, Sam ", callType: "Booked" }),
+      call({ agentName: "Small, Lexa", callType: "Booked" }),
+    ]);
+    expect(s.agents.map((a) => a.name)).toEqual(["Lexa Small"]);
+    expect(s.totals.inboundCalls).toBe(3);
+  });
+
   it("counts the calls each agent picked up and how many of them were booked, per month", () => {
     const s = run([
       call({ callType: "Booked", agentName: "Small, Lexa" }),

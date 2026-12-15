@@ -171,6 +171,9 @@ export interface HotLeadSummary {
   notCalled: number;
 }
 
+/** Still hot, and we have not called them since */
+export const isNotCalled = (r: HotLeadRow) => r.status === "Hot" && r.followUps === 0;
+
 export function summarizeHotLeads(rows: HotLeadRow[]): HotLeadSummary {
   const hot = rows.filter((r) => r.status === "Hot");
   return {
@@ -178,6 +181,6 @@ export function summarizeHotLeads(rows: HotLeadRow[]): HotLeadSummary {
     hot: hot.length,
     booked: rows.filter((r) => r.status === "Booked").length,
     lost: rows.filter((r) => r.status === "Lost").length,
-    notCalled: hot.filter((r) => r.followUps === 0).length,
+    notCalled: rows.filter(isNotCalled).length,
   };
 }

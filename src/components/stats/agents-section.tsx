@@ -1,10 +1,14 @@
 "use client";
 
+import { useState } from "react";
+import { ChartColumn, ChevronDown, Table2 } from "lucide-react";
 import { fmtInt, fmtPct, ratio } from "@/lib/format";
 import { MIN_LEAD_CALLS, PERFORMANCE_BANDS, performanceLevel, type Level } from "@/lib/stats/performance";
 import type { AgentCounts, AgentRow, StatsData } from "@/lib/stats/types";
 import { DataTable, type Col } from "@/components/common/data-table";
-import { LEVEL_COLOR, MoreDetails, Panel, PerformanceKey, Swatch } from "./parts";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { LEVEL_COLOR, Panel, PerformanceKey, Swatch } from "./parts";
 
 const NO_LEVEL = "var(--line-strong)";
 const colorOf = (l: Level | null) => (l ? LEVEL_COLOR[l] : NO_LEVEL);
@@ -25,7 +29,79 @@ function Rating({ v, words = true }: { v: AgentCounts; words?: boolean }) {
   );
 }
 
+const NO_CALLS: AgentCounts = { pickedUp: 0, leadCalls: 0, booked: 0 };
+
+/** One person on a phone: name, rating and bar; tapping opens only their numbers, as a small table */
+function AgentItem({ a, months, open, onToggle }: { a: AgentRow; months: StatsData["months"]; open: boolean; onToggle: () => void }) {
+  const id = `agent-${a.name.replace(/\W+/g, "-")}`;
+  // One column per month when the dates cover more than one, then the total
+  const cols: { key: string; label: string; v: AgentCounts }[] = [
+    ...(months.length > 1 ? months.map((m) => ({ key: m.key, label: m.label.slice(0, 3), v: a.months[m.key] ?? NO_CALLS })) : []),
+    { key: "total", label: "Total", v: a },
+  ];
+  const lines: { label: string; value: (v: AgentCounts) => string }[] = [
+    { label: "Calls picked up", value: (v) => fmtInt(v.pickedUp) },
+    { label: "Wanted work", value: (v) => fmtInt(v.leadCalls) },
+    { label: "Booked", value: (v) => fmtInt(v.booked) },
+    { label: "Not booked", value: (v) => fmtInt(v.leadCalls - v.booked) },
+    { label: "Booking rate", value: (v) => (v.leadCalls ? fmtPct(rateOf(v)) : "–") },
+  ];
+  return (
+    <li className="min-w-0">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle} className="block w-full rounded-[10px] px-2 py-2.5 text-left active:bg-subtle">
+        <span className="flex items-center justify-between gap-3 text-small">
+          <span className="min-w-0 truncate font-medium">{a.name}</span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <Rating v={a} />
+            <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+          </span>
+        </span>
+        <span className="mt-1.5 block h-2.5 overflow-hidden rounded-full bg-subtle" aria-hidden>
+          {a.leadCalls ? <span className="block h-full rounded-full" style={{ width: `${Math.max(2, rateOf(a) * 100)}%`, background: colorOf(levelOf(a)) }} /> : null}
+        </span>
+      </button>
+      {open ? (
+        <div id={id} className="mx-2 mt-1 mb-3 overflow-x-auto rounded-[10px] border border-line">
+          <table className="w-full text-small">
+            <caption className="sr-only">{a.name}</caption>
+            {cols.length > 1 ? (
+              <thead>
+                <tr className="border-b border-line text-caption text-muted-foreground">
+                  <td className="px-3 py-2" />
+                  {cols.map((c) => (
+                    <th key={c.key} scope="col" className="px-3 py-2 text-right font-medium">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            ) : null}
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.label} className="border-b border-line last:border-0">
+                  <th scope="row" className="px-3 py-2 text-left font-normal text-muted-foreground">
+                    {l.label}
+                  </th>
+                  {cols.map((c) => (
+                    <td key={c.key} className="num px-3 py-2 text-right font-medium">
+                      {l.value(c.v)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
 export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[]; months: StatsData["months"]; csvName: string }) {
+  /** Computer view: the table instead of the bars */
+  const [table, setTable] = useState(false);
+  /** Phone view: the person whose numbers are open */
+  const [picked, setPicked] = useState<string | null>(null);
   // Judged agents first, best booking rate on top; then those with too few lead calls
   const sorted = [...agents].sort((a, b) => {
     const la = levelOf(a) !== null;
@@ -85,6 +161,14 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
       title="Team performance"
       question="Of the callers who wanted work, how many did each agent book?"
       info={`Booking rate = calls booked ÷ calls where the caller wanted work (ServiceTitan lead calls: typed Booked or Unbooked). Other calls an agent picks up (existing jobs, billing, not a lead) do not count against them. Agents with fewer than ${MIN_LEAD_CALLS} such calls are not rated.`}
+      actions={
+        agents.length ? (
+          <Button variant="outline" className="hidden lg:inline-flex" onClick={() => setTable(!table)}>
+            {table ? <ChartColumn aria-hidden /> : <Table2 aria-hidden />}
+            {table ? "Convert to bar view" : "Convert to table view"}
+          </Button>
+        ) : null
+      }
     >
       {agents.length === 0 ? (
         <p className="text-small text-muted-foreground">No calls were picked up in this period.</p>
@@ -107,35 +191,20 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
             </p>
           ) : null}
 
-          {/* Small screens: one line per rated agent (name and rating) over its bar; the rest go in one line */}
-          <ul className="space-y-3.5 lg:hidden" aria-label="Booking rate by agent">
-            {judged.map((a) => {
-              const l = levelOf(a);
-              return (
-                <li key={a.name} className="min-w-0">
-                  <div className="flex items-baseline justify-between gap-3 text-small">
-                    <span className="min-w-0 truncate font-medium">{a.name}</span>
-                    <Rating v={a} />
-                  </div>
-                  <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-subtle" role="img" aria-label={`${a.name}: booked ${a.booked} of ${a.leadCalls}`}>
-                    <div className="h-full rounded-full" style={{ width: `${Math.max(2, rateOf(a) * 100)}%`, background: colorOf(l) }} />
-                  </div>
-                </li>
-              );
-            })}
+          {/* Small screens: tap a person to open their own numbers under their bar */}
+          <p className="mb-2 text-caption text-muted-foreground lg:hidden">Tap a name to see their numbers.</p>
+          <ul className="-mx-2 lg:hidden" aria-label="Booking rate by agent">
+            {sorted.map((a) => (
+              <AgentItem key={a.name} a={a} months={months} open={picked === a.name} onToggle={() => setPicked(picked === a.name ? null : a.name)} />
+            ))}
           </ul>
-          {sorted.length > judged.length ? (
-            <p className="mt-4 text-caption text-muted-foreground lg:hidden">
-              Not rated (under {MIN_LEAD_CALLS} callers who wanted work):{" "}
-              {sorted
-                .filter((a) => levelOf(a) === null)
-                .map((a) => a.name)
-                .join(", ")}
-              .
-            </p>
-          ) : null}
 
-          <ul className="hidden space-y-3 lg:block" aria-label="Booking rate by agent">
+          {table ? (
+            <div className="hidden lg:block">
+              <DataTable caption="Team performance" rows={sorted} columns={columns} csvColumns={csvColumns} rowKey={(a) => a.name} pageSize={15} csvName={csvName} />
+            </div>
+          ) : null}
+          <ul className={cn("hidden space-y-3", !table && "lg:block")} aria-label="Booking rate by agent">
             {sorted.map((a) => {
               const l = levelOf(a);
               return (
@@ -166,10 +235,6 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
               items={[...PERFORMANCE_BANDS.map((b) => ({ color: LEVEL_COLOR[b.level], label: `${b.word} (${b.label})` })), { color: NO_LEVEL, label: `Too few to judge (under ${MIN_LEAD_CALLS})` }]}
             />
           </div>
-
-          <MoreDetails label={months.length > 1 ? "month by month" : "the table"}>
-            <DataTable caption="Team performance" rows={sorted} columns={columns} csvColumns={csvColumns} rowKey={(a) => a.name} pageSize={15} csvName={csvName} />
-          </MoreDetails>
         </>
       )}
     </Panel>

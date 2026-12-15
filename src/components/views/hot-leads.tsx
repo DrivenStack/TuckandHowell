@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { Bot, CalendarCheck, Flame, Headset, Search, TimerOff } from "lucide-react";
-import { HOT_LEAD_DAYS, summarizeHotLeads, type HotLeadRow, type HotLeadStatus } from "@/lib/callbacks/hot-leads";
+import { HOT_LEAD_DAYS, isNotCalled, summarizeHotLeads, type HotLeadRow, type HotLeadStatus } from "@/lib/callbacks/hot-leads";
 import { agentLabel, REACHED_MIN_SECONDS } from "@/lib/callbacks/live";
 import { fmtElapsed, fmtInt, fmtPct, ratio } from "@/lib/format";
 import { fmt, fmtTime } from "@/lib/time";
@@ -18,7 +18,7 @@ import { EmptyState, SourceNote } from "@/components/common/page";
 import { Input } from "@/components/ui/input";
 import { NoteCell } from "./note-cell";
 
-type Show = HotLeadStatus | "All";
+type Show = HotLeadStatus | "NotCalled" | "All";
 
 const STATUS_ORDER: Record<HotLeadStatus, number> = { Hot: 0, Booked: 1, Lost: 2 };
 
@@ -32,7 +32,7 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
   const qDigits = q.replace(/\D/g, "");
   const rows = all
     .filter((r) => {
-      if (show !== "All" && r.status !== show) return false;
+      if (show === "NotCalled" ? !isNotCalled(r) : show !== "All" && r.status !== show) return false;
       if (
         q &&
         !r.customerName.toLowerCase().includes(q) &&
@@ -91,6 +91,7 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
 
   const tabs: { id: Show; label: string; count: number }[] = [
     { id: "Hot", label: "Hot", count: s.hot },
+    { id: "NotCalled", label: "Not called back", count: s.notCalled },
     { id: "Booked", label: "Booked", count: s.booked },
     { id: "Lost", label: "Lost", count: s.lost },
     { id: "All", label: "All", count: s.total },
@@ -101,7 +102,7 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
       <section aria-label="Hot lead summary" className="mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-hero)] border border-line bg-panel sm:grid-cols-4">
         {[
           { label: "Hot leads", value: fmtInt(s.hot), sub: `Not booked yet, under ${HOT_LEAD_DAYS} days old`, tone: s.hot ? "text-warm-text" : undefined },
-          { label: "Not called yet", value: fmtInt(s.notCalled), sub: "Hot leads with no follow-up call from us", tone: s.notCalled ? "text-alarm" : undefined },
+          { label: "Not called back", value: fmtInt(s.notCalled), sub: "Hot leads with no follow-up call from us", tone: s.notCalled ? "text-alarm" : undefined },
           { label: "Booked", value: fmtInt(s.booked), sub: (
               <>
                 {fmtPct(ratio(s.booked, s.total))} of {fmtInt(s.total)} leads<span className="hidden lg:inline"> · {rangeLabel}</span>
@@ -117,8 +118,8 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
         ))}
       </section>
 
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex rounded-[10px] border border-line-strong p-0.5" role="radiogroup" aria-label="Show">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Show">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -126,10 +127,13 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
               role="radio"
               aria-checked={show === t.id}
               onClick={() => setShow(t.id)}
-              className={cn("flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-small whitespace-nowrap", show === t.id ? "bg-ink text-on-ink" : "text-muted-foreground hover:text-ink")}
+              className={cn(
+                "flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-small whitespace-nowrap transition-colors",
+                show === t.id ? "border-ink bg-ink text-on-ink" : "border-line-strong hover:bg-subtle",
+              )}
             >
               {t.label}
-              <span className="num opacity-70">{t.count}</span>
+              <span className={cn("num rounded-full px-1.5 text-caption", show === t.id ? "bg-white/15" : "bg-subtle")}>{t.count}</span>
             </button>
           ))}
         </div>
@@ -152,7 +156,9 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
         empty={
           <EmptyState icon={Flame} title={all.length ? "No leads match" : "No hot leads in this period"} className="rounded-[var(--radius-panel)] border border-dashed border-line-strong">
             {all.length
-              ? show === "Hot" && !q
+              ? show === "NotCalled" && !q
+                ? "Every hot lead in this period has had a follow-up call from us."
+                : show === "Hot" && !q
                 ? "Every lead in this period has been booked or lost. Choose All to see them."
                 : "Try another status or date range, or clear the search."
               : "When a caller asks for new work and does not book, they appear here."}
