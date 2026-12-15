@@ -51,10 +51,7 @@ export interface SpeedBookingRow {
 export interface TrendPoint {
   start: number;
   label: string;
-  us: number;
-  /** Ticked done by hand on the Callbacks page (applied in the browser, see ticks.ts) */
-  hand: number;
-  customer: number;
+  /** Call backs from this time nobody has called back yet */
   open: number;
 }
 
@@ -76,9 +73,6 @@ export interface CampaignRow {
 }
 
 export type LeadOutcome = "Answered" | "We called back" | "They called us" | "Done by hand" | "Still open";
-
-/** What happened to a call back, by the data alone (before Done ticks) */
-export type CallbackOutcome = "us" | "customer" | "open";
 
 export interface LeadRow {
   callId: number;
@@ -115,15 +109,12 @@ export interface StatsData {
   totals: {
     inboundCalls: number;
     leads: number;
-    callbacksOwed: number;
     jobsBooked: number;
     invoiced: number;
     paid: number;
   };
-  /** hand: ticked done by hand on the Callbacks page (applied in the browser, see ticks.ts) */
+  /** hand: marked done by hand on the Callbacks page, with a reason saved in ServiceTitan */
   outcomes: { us: number; customer: number; hand: number; open: number };
-  /** Every call back in the range, so the browser can apply the same Done ticks as the Callbacks page */
-  callbacks: { callId: number; at: number; outcome: CallbackOutcome }[];
   usSpeed: { buckets: Bucket[]; medianMs: number | null };
   customerSpeed: { buckets: Bucket[]; medianMs: number | null };
   trend: { unit: "hour" | "day"; points: TrendPoint[] };

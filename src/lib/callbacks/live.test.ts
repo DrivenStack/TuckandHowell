@@ -28,7 +28,7 @@ describe("call backs from ServiceTitan calls", () => {
   it("abandoned call type becomes Abandoned; unanswered inbound becomes Missed", () => {
     const r = rows([call({ callType: "Abandoned" }), call({ from: "8645550202" }), call({ from: "8645550303", agentName: "Marcus Lee", callType: "Booked" })]);
     expect(r.map((x) => x.type).sort()).toEqual(["Abandoned", "Missed"]);
-    expect(r.every((x) => x.action === "Call back" && !x.doneByData)).toBe(true);
+    expect(r.every((x) => x.action === "Call back" && !x.done)).toBe(true);
   });
 
   it("leaves out calls typed Abandoned that have an agent on them", () => {
@@ -38,7 +38,7 @@ describe("call backs from ServiceTitan calls", () => {
   it("a call tagged Callback (Broccoli AI) becomes a Callback request, even though it was answered", () => {
     const [r] = rows([call({ agentName: "Broccoli ", callType: "Excused", callbackTag: true })]);
     expect(r.type).toBe("Callback request");
-    expect(r.doneByData).toBe(false);
+    expect(r.done).toBe(false);
     expect(r.action).toBe("Call back");
   });
 
@@ -57,7 +57,7 @@ describe("call backs from ServiceTitan calls", () => {
   it("a call tagged Callback does not close an earlier missed call", () => {
     const r = rows([call({ callType: "Abandoned" }), call({ at: T0 + 5 * MIN, agentName: "Broccoli ", callType: "Excused", callbackTag: true })]);
     expect(r).toHaveLength(2);
-    expect(r.every((x) => !x.doneByData)).toBe(true);
+    expect(r.every((x) => !x.done)).toBe(true);
   });
 
   it("leaves out calls ServiceTitan types Not a lead", () => {
@@ -73,7 +73,7 @@ describe("call backs from ServiceTitan calls", () => {
       call({ callType: "Abandoned", from: "+18645550101" }),
       call({ direction: "outbound", at: T0 + 7 * MIN, to: "(864) 555-0101", durationSec: 5, agentName: "Tasha Greene" }),
     ]);
-    expect(r.doneByData).toBe(true);
+    expect(r.done).toBe(true);
     expect(r.attempts).toBe(1);
     expect(r.reachedCsr).toBe(false);
     expect(r.calledBackBy).toBe("Tasha Greene");
@@ -87,7 +87,7 @@ describe("call backs from ServiceTitan calls", () => {
 
   it("the customer calling again and a CSR answering marks it done, with no call back from us", () => {
     const [r] = rows([call({}), call({ at: T0 + 30 * MIN, agentName: "Keisha Morrow", callType: "Booked" })]);
-    expect(r.doneByData).toBe(true);
+    expect(r.done).toBe(true);
     expect(r.doneBy).toBe("customer");
     expect(r.reachedCsr).toBe(true);
     expect(r.booked).toBe(true);
@@ -101,14 +101,14 @@ describe("call backs from ServiceTitan calls", () => {
       call({ callType: "Abandoned" }),
       call({ at: T0 + (4 * 24 + 18) * 60 * MIN, agentName: "Small, Lexa", callType: "Excused" }),
     ]);
-    expect(r.doneByData).toBe(true);
+    expect(r.done).toBe(true);
     expect(r.doneBy).toBe("customer");
     expect(r.calledBackBy).toBe("Small, Lexa");
   });
 
   it("another unanswered call from the customer does not close it", () => {
     const r = rows([call({ callType: "Abandoned" }), call({ at: T0 + 2 * MIN, callType: "Abandoned" })]);
-    expect(r.every((x) => !x.doneByData)).toBe(true);
+    expect(r.every((x) => !x.done)).toBe(true);
   });
 
   it("our call back is credited to us when it comes first", () => {
@@ -127,7 +127,7 @@ describe("call backs from ServiceTitan calls", () => {
       call({}),
       call({ direction: "outbound", at: T0 + 4 * 24 * 60 * MIN, to: "8645550101", agentName: "Ben Alvarez" }),
     ]);
-    expect(r.doneByData).toBe(false);
+    expect(r.done).toBe(false);
     expect(r.attempts).toBe(0);
   });
 

@@ -4,15 +4,13 @@
  * Stats: call backs, campaigns, lead to invoice, call back speed vs booking, and calls picked
  * up and booked by agent, for any date range. Calculated on the server from ServiceTitan (see lib/stats/compute.ts).
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { fmtInt, fmtUsd } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
-import { applyTicks } from "@/lib/stats/ticks";
 import type { StatsData } from "@/lib/stats/types";
 import { fmt } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { useAppStore } from "@/store/app";
 import { useLiveStats, useLocalRange } from "@/components/app/hooks";
 import { DateRangePicker, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { AgentsSection } from "@/components/stats/agents-section";
@@ -29,9 +27,7 @@ export function StatsView() {
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
   const range = useLocalRange(preset, custom);
   const live = useLiveStats(range.from ? range : null);
-  // The Callbacks page's Done ticks count here too, so both pages show the same numbers
-  const ticks = useAppStore((s) => s.doneOverrides);
-  const data = useMemo(() => (live.data ? applyTicks(live.data, ticks) : null), [live.data, ticks]);
+  const data = live.data;
   // Only used once data has loaded, so the range is set
   const csv = (what: string) => `${what}-${fmt(range.from, "yyyy-MM-dd")}-to-${fmt(range.to, "yyyy-MM-dd")}`;
 
@@ -91,12 +87,13 @@ function StatsLoading() {
 function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
   const t = data.totals;
   const open = data.outcomes.open;
-  const tiles: { label: string; value: string; sub: ReactNode }[] = [
+  const tiles: { label: string; value: string; sub: ReactNode; tone?: string }[] = [
     { label: "Calls in", value: fmtInt(t.inboundCalls), sub: <span className="hidden lg:inline">{rangeLabel}</span> },
     {
-      label: "Call backs needed",
-      value: fmtInt(t.callbacksOwed),
-      sub: open ? <span className="text-small font-semibold text-alarm">{fmtInt(open)} still open</span> : "All handled",
+      label: "Open call backs",
+      value: fmtInt(open),
+      sub: open ? "Still waiting for a call" : "All handled",
+      tone: open ? "text-alarm" : undefined,
     },
     { label: "Jobs booked", value: fmtInt(t.jobsBooked), sub: "Created in these dates" },
     { label: "Invoiced", value: fmtUsd(t.invoiced), sub: "For those jobs" },
@@ -105,7 +102,7 @@ function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
   return (
     <section aria-label="Totals" className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-5">
       {tiles.map((c, i) => (
-        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} className={cn("bg-panel", i === tiles.length - 1 && "col-span-2 lg:col-span-1")} />
+        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} tone={c.tone} className={cn("bg-panel", i === tiles.length - 1 && "col-span-2 lg:col-span-1")} />
       ))}
     </section>
   );

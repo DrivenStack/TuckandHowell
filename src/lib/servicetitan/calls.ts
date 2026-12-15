@@ -8,11 +8,16 @@
  * Call memos (the "Call Memo" column in ServiceTitan reports: Broccoli AI's summary or the
  * CSR's note) are only in ServiceTitan's export API, so they are pulled from there and kept
  * up to date with its continuation token.
+ *
+ * Marking a call back done by hand adds a line to that memo (markCallback). Nothing else in
+ * ServiceTitan is ever written.
  */
-import { CALLBACK_TAG, type LiveCall } from "@/lib/callbacks/live";
-import { stGet, stGetAll } from "./client";
+import { addMark, readMark } from "@/lib/callbacks/done-note";
+import { CALLBACK_TAG, typeOf, type LiveCall } from "@/lib/callbacks/live";
+import { ServiceTitanError, stGet, stGetAll, stPut } from "./client";
 
 const CALLS = "telecom/v3/tenant/{tenant}/calls";
+const CALL = "telecom/v2/tenant/{tenant}/calls";
 const CALLS_EXPORT = "telecom/v2/tenant/{tenant}/export/calls";
 /** Do not ask ServiceTitan for changes more often than this */
 const MIN_SYNC_GAP_MS = 8_000;
@@ -41,6 +46,7 @@ interface RawCall {
 
 interface ExportCall {
   id: number;
+  modifiedOn?: string | null;
   excuseMemo: string | null;
   /** The job booked from this call */
   job?: { id: number } | null;
@@ -56,6 +62,8 @@ interface Cache {
   calls: Map<number, LiveCall>;
   /** Call id -> memo text */
   memos: Map<number, string>;
+  /** Call id -> when we last wrote its memo, so an older export page cannot undo it */
+  written: Map<number, number>;
   /** Call id -> id of the job booked from it */
   callJobs: Map<number, number>;
   /** Memos are loaded for calls changed at or after this time */
@@ -69,9 +77,10 @@ interface Cache {
 }
 
 const g = globalThis as typeof globalThis & { __stCalls?: Cache };
-const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), callJobs: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
+const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), written: new Map(), callJobs: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
 // A cache made before memos existed
 cache.memos ??= new Map();
+cache.written ??= new Map();
 cache.callJobs ??= new Map();
 cache.memosFrom ??= null;
 cache.memoToken ??= null;
@@ -131,10 +140,12 @@ async function syncMemos(from: number) {
   for (let i = 0; i < 50 && token; i++) {
     const page = await stGet<ExportPage>(CALLS_EXPORT, { from: token, includeRecentChanges: "true" });
     for (const c of page.data ?? []) {
+      if (c.job?.id) cache.callJobs.set(c.id, c.job.id);
+      const written = cache.written.get(c.id);
+      if (written && c.modifiedOn && Date.parse(c.modifiedOn) < written) continue;
       const memo = c.excuseMemo?.trim();
       if (memo) cache.memos.set(c.id, memo);
       else cache.memos.delete(c.id);
-      if (c.job?.id) cache.callJobs.set(c.id, c.job.id);
     }
     if (page.continueFrom) token = page.continueFrom;
     if (!page.hasMore) break;
@@ -185,4 +196,41 @@ export async function syncCalls(from: number): Promise<{ calls: LiveCall[]; sync
     return memo === c.memo && jobId === c.jobId ? c : { ...c, memo, jobId };
   });
   return { calls, syncedAt: cache.lastSyncAt };
+}
+
+/** Everything on a call a memo update must leave alone */
+const details = (c: RawCall["leadCall"]) =>
+  JSON.stringify([c.callType, c.customer?.id ?? null, c.reason?.name ?? null, c.agent?.id ?? null, c.campaign?.id ?? null, (c.tags ?? []).map((t) => t.id).sort()]);
+
+/**
+ * Mark a call back done by hand (with a reason), or put it back on the list, by adding a line
+ * to the call's memo in ServiceTitan. The memo already there is kept.
+ */
+export async function markCallback(callId: number, mark: { done: boolean; note: string; by: string }): Promise<void> {
+  const path = `${CALL}/${callId}`;
+  const before = (await stGet<RawCall>(path, {})).leadCall;
+  // Loads the call and its memo when the server has not seen it yet
+  await syncCalls(Date.parse(before.receivedOn));
+  await run(async () => {
+    const call = cache.calls.get(callId);
+    if (!call || !typeOf(call)) throw new ServiceTitanError("This call does not need a call back any more.", 409);
+    // The newest memo first: writing on top of an old copy would lose what someone else just added
+    if (cache.loadedFrom === null) throw new ServiceTitanError("Calls are still loading. Try again in a moment.", 503);
+    await syncMemos(cache.loadedFrom - 86_400_000);
+    const memo = cache.memos.get(callId) ?? null;
+    const current = readMark(memo);
+    // Someone else did the same a moment ago: nothing to add
+    if (current?.kind === (mark.done ? "done" : "reopened")) return;
+
+    const next = addMark(memo, { kind: mark.done ? "done" : "reopened", at: Date.now(), by: mark.by, note: mark.note });
+    await stPut(path, { excuseMemo: next });
+
+    const after = (await stGet<RawCall>(path, {})).leadCall;
+    cache.memos.set(callId, next);
+    cache.written.set(callId, Date.parse(after.modifiedOn));
+    if (details(after) !== details(before)) {
+      console.error("[servicetitan] Saving a memo also changed other details of call", callId, "before", details(before), "after", details(after));
+      throw new ServiceTitanError("The note was saved, but other details of this call changed in ServiceTitan. Please check the call there.", 502);
+    }
+  });
 }

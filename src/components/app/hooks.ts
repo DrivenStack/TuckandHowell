@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { HotLeadRow } from "@/lib/callbacks/hot-leads";
 import type { CallbackRow } from "@/lib/callbacks/live";
@@ -61,6 +61,8 @@ export interface LiveCallbacks {
   justDone: string[];
   /** Calls that appeared since the previous check */
   justAdded: string[];
+  /** Ask the server again now (after something was saved) */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -69,7 +71,9 @@ export interface LiveCallbacks {
  * so new calls appear as they come in.
  */
 export function useLiveCallbacks(range: Range | null): LiveCallbacks {
-  const [state, setState] = useState<LiveCallbacks & { key: string }>({ status: "loading", rows: [], syncedAt: 0, error: null, justDone: [], justAdded: [], key: "" });
+  const [state, setState] = useState<Omit<LiveCallbacks, "reload"> & { key: string }>({ status: "loading", rows: [], syncedAt: 0, error: null, justDone: [], justAdded: [], key: "" });
+  const loadNow = useRef<(() => Promise<void>) | null>(null);
+  const reload = useCallback(async () => loadNow.current?.(), []);
   const report = useLiveStore((s) => s.report);
   const router = useRouter();
   const now = useNow();
@@ -82,8 +86,10 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
     const [from, to] = key.split(":");
     let alive = true;
     let timer: number | undefined;
+    let latest = 0;
     const load = async () => {
       window.clearTimeout(timer);
+      const turn = ++latest;
       try {
         const url = `/api/callbacks?from=${from}${to === "now" ? "" : `&to=${to}`}`;
         const res = await fetch(url, { cache: "no-store" });
@@ -93,26 +99,28 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
           return;
         }
         const body = (await res.json()) as { rows?: CallbackRow[]; syncedAt?: number; error?: string };
-        if (!alive) return;
+        // A newer check has started since: its answer is the one to show
+        if (!alive || turn !== latest) return;
         if (!res.ok || !body.rows) throw new Error(body.error ?? `HTTP ${res.status}`);
         const fresh = body.rows;
         setState((cur) => {
           // Compare with the previous check of the same range
           const before = cur.key === key ? new Map(cur.rows.map((r) => [r.id, r])) : null;
-          const justDone = before ? fresh.filter((r) => r.doneByData && before.get(r.id)?.doneByData === false).map((r) => r.id) : [];
+          const justDone = before ? fresh.filter((r) => r.done && before.get(r.id)?.done === false).map((r) => r.id) : [];
           const justAdded = before ? fresh.filter((r) => !before.has(r.id)).map((r) => r.id) : [];
           return { status: "ready", rows: fresh, syncedAt: body.syncedAt ?? Date.now(), error: null, justDone, justAdded, key };
         });
         report({ syncedAt: body.syncedAt, status: "live" });
       } catch (err) {
-        if (!alive) return;
+        if (!alive || turn !== latest) return;
         const message = err instanceof Error ? err.message : "Could not reach ServiceTitan.";
         setState((cur) => ({ ...cur, status: cur.key === key && cur.rows.length ? "ready" : "error", error: message, key }));
         report({ status: "error", error: message });
       } finally {
-        if (alive && document.visibilityState === "visible") timer = window.setTimeout(load, POLL_MS);
+        if (alive && turn === latest && document.visibilityState === "visible") timer = window.setTimeout(load, POLL_MS);
       }
     };
+    loadNow.current = load;
     void load();
     const onVisible = () => {
       if (document.visibilityState === "visible") void load();
@@ -121,14 +129,15 @@ export function useLiveCallbacks(range: Range | null): LiveCallbacks {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      loadNow.current = null;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [key, report, router]);
 
   // Rows from a previous range are not shown while the new range loads
-  if (state.key !== key) return { status: "loading", rows: [], syncedAt: state.syncedAt, error: null, justDone: [], justAdded: [] };
-  return { status: state.status, rows: state.rows, syncedAt: state.syncedAt, error: state.error, justDone: state.justDone, justAdded: state.justAdded };
+  if (state.key !== key) return { status: "loading", rows: [], syncedAt: state.syncedAt, error: null, justDone: [], justAdded: [], reload };
+  return { status: state.status, rows: state.rows, syncedAt: state.syncedAt, error: state.error, justDone: state.justDone, justAdded: state.justAdded, reload };
 }
 
 /* ---------------- Stats ---------------- */

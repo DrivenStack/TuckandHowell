@@ -56,6 +56,7 @@ export function DataTable<T extends RowData>({
   pageSize,
   animateRows,
   csvColumns,
+  mobileCard,
 }: {
   rows: T[];
   columns: Col<T>[];
@@ -72,6 +73,8 @@ export function DataTable<T extends RowData>({
   animateRows?: boolean;
   /** Columns for the CSV export when they differ from the ones shown (more detail) */
   csvColumns?: Col<T>[];
+  /** Below laptop width, show each row as a card with this inside, instead of the table */
+  mobileCard?: (row: T) => ReactNode;
 }) {
   const reduce = useReducedMotion();
   const motionProps = animateRows && !reduce ? { layout: "position" as const, transition: { type: "spring" as const, stiffness: 380, damping: 34 } } : {};
@@ -125,7 +128,7 @@ export function DataTable<T extends RowData>({
       ) : (
         <>
           {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-[var(--radius-panel)] border border-line bg-panel md:block">
+          <div className={cn("hidden overflow-x-auto rounded-[var(--radius-panel)] border border-line bg-panel", mobileCard ? "lg:block" : "md:block")}>
             <table className={cn("w-full border-collapse text-small", fixed && "table-fixed")}>
               <caption className="sr-only">{caption}</caption>
               <thead>
@@ -212,6 +215,19 @@ export function DataTable<T extends RowData>({
           </div>
 
           {/* Mobile stacked rows */}
+          {mobileCard ? (
+            <ul className="grid gap-3 md:grid-cols-2 lg:hidden" aria-label={caption}>
+              {pageRows.map((r) => (
+                <motion.li
+                  {...motionProps}
+                  key={rowKey(r)}
+                  className={cn("min-w-0 rounded-[var(--radius-panel)] border border-line bg-panel transition-colors duration-700", rowClassName?.(r))}
+                >
+                  {mobileCard(r)}
+                </motion.li>
+              ))}
+            </ul>
+          ) : (
           <ul className="divide-y divide-line border-y border-line md:hidden" aria-label={caption}>
             {pageRows.map((r) => {
               const content = (
@@ -240,6 +256,7 @@ export function DataTable<T extends RowData>({
               );
             })}
           </ul>
+          )}
           {pageSize && sortedRows.length > pageSize ? (
             <nav aria-label="Pages" className="mt-3 flex flex-wrap items-center justify-between gap-3 text-small">
               <span className="num text-muted-foreground">

@@ -10,8 +10,10 @@
  *    Same done rules as the others.
  * Calls ServiceTitan types "Not a lead" are left out completely.
  * It is done once someone calls that number back (any outbound call within 3 days), or the
- * customer calls us again and a CSR answers (any time later: the customer got through).
+ * customer calls us again and a CSR answers (any time later: the customer got through), or someone
+ * marks it done by hand with a reason (saved in the call's memo, see done-note.ts).
  */
+import { readMark, stripMarks } from "./done-note";
 import { clockStart, DAY, HOUR, MINUTE, nyAddDays, nyParts, nyStartOfDay } from "@/lib/time";
 
 /** The parts of a ServiceTitan call this app uses (no recordings, no internal ids) */
@@ -72,15 +74,18 @@ export interface CallbackRow {
   calledBackAt: number | null;
   /** The CSR on that call */
   calledBackBy: string | null;
-  /** Who closed it: we called them ("us"), or they called us and a CSR answered ("customer") */
-  doneBy: "us" | "customer" | null;
+  /** Who closed it: we called them ("us"), they called us and a CSR answered ("customer"),
+   *  or someone marked it done with a reason ("hand") */
+  doneBy: "us" | "customer" | "hand" | null;
+  /** The reason someone gave when marking it done by hand */
+  handDone: { note: string; by: string; at: number } | null;
   /** Wait from the missed call to OUR first call back, counted from 7 am for overnight calls.
    *  Null when we never called (still open, or the customer called us instead). */
   returnMs: number | null;
   booked: boolean;
   action: ActionNeeded;
-  /** Done by the data (called back, reached, or booked), before any manual tick */
-  doneByData: boolean;
+  /** No call back needed any more (called back, the customer got through, or marked done by hand) */
+  done: boolean;
   /** What happened on the call, from its Call Memo (or its call reason). Null when nothing was noted. */
   note: string | null;
   /** Who answered this call */
@@ -124,7 +129,7 @@ const SYSTEM_MEMO =
 
 /** A short, readable "what happened" for a call: its memo (without Broccoli's leading "-"), else its reason */
 export function callNote(c: Pick<LiveCall, "memo" | "reason">): string | null {
-  const memo = (c.memo ?? "")
+  const memo = stripMarks(c.memo ?? "")
     .split(/\r?\n/)
     .map((l) => l.trim().replace(/^-+\s*/, ""))
     .filter((l) => l && !SYSTEM_MEMO.test(l))
@@ -191,11 +196,15 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
     let calledBackAt: number | null = null;
     let calledBackBy: string | null = null;
     let doneBy: CallbackRow["doneBy"] = null;
+    const mark = readMark(c.memo);
+    // Put back on the list by hand: only contact after that moment sorts it
+    const since = mark?.kind === "reopened" ? Math.max(c.at, mark.at) : c.at;
     for (const t of touches.get(phoneKey(c.from)) ?? []) {
       if (t.at <= c.at) continue;
       // Our calls only count within the window; the customer reaching us counts any time
-      if (t.outbound && t.at - c.at > RETURN_WINDOW_MS) continue;
+      if (t.outbound && t.at - since > RETURN_WINDOW_MS) continue;
       if (t.outbound) attempts++;
+      if (t.at <= since) continue;
       if (calledBackAt === null) {
         calledBackAt = t.at;
         calledBackBy = t.by;
@@ -207,7 +216,9 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
         break;
       }
     }
-    const done = calledBackAt !== null;
+    const handDone = mark?.kind === "done" ? { note: mark.note, by: mark.by, at: mark.at } : null;
+    if (!doneBy && handDone) doneBy = "hand";
+    const done = doneBy !== null;
     rows.push({
       id: `cb_${c.id}`,
       callId: c.id,
@@ -222,10 +233,11 @@ export function buildCallbackRows(calls: LiveCall[], from: number, to: number): 
       calledBackAt,
       calledBackBy,
       doneBy,
+      handDone,
       returnMs: doneBy === "us" && calledBackAt !== null ? Math.max(0, calledBackAt - clockStart(c.at)) : null,
       booked,
       action: done ? "None" : "Call back",
-      doneByData: done,
+      done: done,
       note: callNote(c),
       pickedUpBy: pickedUpBy(c.agentName),
       pickedUpByName: c.agentName && !isAiAgent(c.agentName) ? c.agentName.trim() : null,
@@ -242,7 +254,7 @@ export interface CallbackSummary {
 }
 
 export function summarize(rows: CallbackRow[]): CallbackSummary {
-  const calledBack = rows.filter((r) => r.doneByData).length;
+  const calledBack = rows.filter((r) => r.done).length;
   return { total: rows.length, calledBack, stillOpen: rows.length - calledBack, rate: rows.length ? calledBack / rows.length : 0 };
 }
 

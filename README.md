@@ -3,7 +3,7 @@
 A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
 
 - **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how each agent performs (green to red). To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
-- **Callbacks:** a live table of every missed and abandoned call. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose All or Done to see the rest; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`).
+- **Callbacks:** a live table of every missed and abandoned call. Every count on it is of open calls only. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose Done to see the finished ones; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`).
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
 
@@ -71,7 +71,7 @@ Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only
 
 | Section | How it is worked out |
 |---|---|
-| Call backs | Same rules as the Callbacks page: each call back needed ends as **we called back**, **they called us**, **done by hand** or **still open**, with how long it took. The Done ticks from the Callbacks page count here too (`src/lib/stats/ticks.ts`), so "still open" always equals Callback needed for the same date range. |
+| Call backs | Only call backs that are **still open** are counted, with the same rules as the Callbacks page, so the number always equals Callback needed for the same date range. How fast we call back is shown as shares, not counts. |
 | Call back time vs booking rate | Calls we called back, grouped by how fast. Booked means a job for that customer, or a Booked call with that number, within 3 days of the call back. Groups with fewer than 5 calls are left out of the headline and flagged in the tooltip. |
 | Campaigns | The call's campaign in ServiceTitan, or else the campaign that owns the dialed tracking number. Jobs, invoiced and paid come from the job's campaign. |
 | Lead to invoice | A lead is a Booked or Unbooked lead call, or a call back needed. Its job is the job ServiceTitan links to the call, or else the customer's first job within 3 days. Paid = invoice total minus balance. |
@@ -94,7 +94,7 @@ All in `src/lib/callbacks/live.ts`, tested in `live.test.ts`:
 | Callback speed | From the missed call to the first call back. Overnight calls are timed from 7 am. |
 | Picked up by | Who answered the call: **Broccoli AI** (agent "Broccoli" in ServiceTitan), a **CSR** (with their name), or **nobody**. Shown above the memo, and in the CSV. |
 | What happened | The call's **Call Memo** in ServiceTitan (Broccoli AI's summary or the CSR's note). ServiceTitan's automatic job notes ("Booked", "Added note"...) are left out; with no memo, the call reason is shown. |
-| Done? | Ticked automatically by a call back. You can tick or untick it by hand; the choice is saved in this browser. |
+| Done? | Ticked automatically by a call back. To tick it by hand you write a short reason. The app adds one line to the call's **Call Memo** in ServiceTitan, such as `Call back done (12/15/2026 10:40 am, lindsey): Spoke by text`, and reads it back on every sync, so it is done for everyone. Unticking adds `Call back reopened (...)`; the call is then open until there is new contact. The last line wins. The call type and everything else on the call stay as they are. Code: `src/lib/callbacks/done-note.ts` and `markCallback` in `src/lib/servicetitan/calls.ts`, the only place the app writes to ServiceTitan (needs the calls write permission). |
 
 Phone numbers are matched on their last 10 digits, so `+18645550101` and `(864) 555-0101` are the same caller.
 
@@ -126,6 +126,7 @@ src/
     page.tsx                  Stats
     callbacks/page.tsx        Callbacks
     api/callbacks/route.ts    Live call backs endpoint (server)
+    api/callbacks/done/route.ts  Marks a call back done, with a reason (server)
     api/stats/route.ts        Stats endpoint (server)
     api/hot-leads/route.ts    Hot leads endpoint (server)
   components/
@@ -138,14 +139,15 @@ src/
     views/                    stats.tsx, callbacks.tsx, hot-leads.tsx
   lib/
     servicetitan/
-      client.ts               Sign-in, token cache, paged GETs (server only)
-      calls.ts                Live call cache with incremental sync (server only)
+      client.ts               Sign-in, token cache, paged GETs, one PUT (server only)
+      calls.ts                Live call cache with incremental sync, done notes (server only)
       business.ts             Jobs, invoices, campaigns and employees (server only)
     callbacks/live.ts         Call back rules, speed groups, time bins (shared)
+    callbacks/done-note.ts    The "Call back done" line in a call's memo (shared)
     callbacks/hot-leads.ts    Hot lead rules (shared)
     stats/compute.ts          Every Stats number (shared)
     metrics/definitions.ts    Name, plain explanation, formula and source of every number
     range.ts, format.ts, time.ts
-  store/                      Zustand: theme and Done ticks (saved), live connection status
+  store/                      Zustand: theme (saved), live connection status
 DESIGN.md                     Design tokens, layout, principles
 ```

@@ -146,6 +146,7 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
         csvColumns={csvColumns}
         rowKey={(r) => r.id}
         pageSize={25}
+        mobileCard={(r) => <HotLeadCard r={r} now={now} />}
         csvName={csvName}
         rowClassName={(r) => (r.status === "Hot" ? "bg-warm-tint/40" : undefined)}
         empty={
@@ -167,6 +168,33 @@ export function HotLeads({ rows: all, rangeLabel, csvName }: { rows: HotLeadRow[
       </p>
       <SourceNote source="ServiceTitan calls and jobs, live" className="mt-2" />
     </>
+  );
+}
+
+/** One hot lead on a phone */
+function HotLeadCard({ r, now }: { r: HotLeadRow; now: number }) {
+  const unknown = r.customerName === "Unknown caller";
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="num truncate text-body font-semibold">{unknown ? r.phone : r.customerName}</p>
+          <p className="num mt-0.5 text-small text-muted-foreground">{unknown ? "Unknown caller" : r.phone}</p>
+        </div>
+        <span className="num shrink-0 text-right text-caption text-muted-foreground">
+          {fmt(r.at, "MMM d")}
+          <br />
+          {fmtTime(r.at)}
+        </span>
+      </div>
+      {r.memo || r.reason ? (
+        <div className="text-small">
+          {r.reason ? <p className="font-medium">{r.reason}</p> : null}
+          {r.memo ? <NoteCell note={r.memo} /> : null}
+        </div>
+      ) : null}
+      <StatusCell r={r} now={now} />
+    </div>
   );
 }
 

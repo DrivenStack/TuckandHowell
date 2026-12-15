@@ -45,16 +45,18 @@ const run = (calls: LiveCall[], jobs: Job[] = [], invoices: Invoice[] = []) =>
   computeStats({ calls, jobs, invoices, campaigns, from: T0 - 60 * MIN, to: T0 + 5 * DAY, syncedAt: T0 });
 
 describe("call back outcomes", () => {
-  it("counts we called back, they called us, and still open, with how long each took", () => {
+  it("counts we called back, they called us, and done by hand and still open, with how long each took", () => {
     const s = run([
       call({ callType: "Abandoned" }),
       call({ direction: "outbound", at: T0 + 10 * MIN, to: "8645550101", agentName: "Small, Lexa", durationSec: 60 }),
       call({ from: "8645550202", callType: "Abandoned" }),
       call({ from: "8645550202", at: T0 + 2 * 60 * MIN, agentName: "Padgett, Mikala", callType: "Unbooked" }),
       call({ from: "8645550303", callType: "Abandoned" }),
+      call({ from: "8645550404", callType: "Abandoned", memo: "Call back done (11/23/2026 11:00 am, lindsey): Emailed them" }),
     ]);
-    expect(s.outcomes).toEqual({ us: 1, customer: 1, hand: 0, open: 1 });
-    expect(s.callbacks.map((c) => c.outcome).sort()).toEqual(["customer", "open", "us"]);
+    expect(s.outcomes).toEqual({ us: 1, customer: 1, hand: 1, open: 1 });
+    expect(s.trend.points.reduce((n, p) => n + p.open, 0)).toBe(1);
+    expect(s.leads.filter((l) => l.outcome === "Done by hand")).toHaveLength(1);
     expect(s.usSpeed.medianMs).toBe(10 * MIN);
     expect(s.usSpeed.buckets.find((b) => b.id === "15m")?.count).toBe(1);
     expect(s.customerSpeed.medianMs).toBe(2 * 60 * MIN);

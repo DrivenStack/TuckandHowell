@@ -68,14 +68,19 @@ async function token(): Promise<Token> {
   return g.__stToken;
 }
 
-/** GET a tenant-scoped ServiceTitan path, e.g. "telecom/v3/tenant/{tenant}/calls". */
-export async function stGet<T>(path: string, params: Record<string, string | number>): Promise<T> {
+async function request(path: string, params: Record<string, string | number>, put?: unknown): Promise<Response> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const t = await token();
     const url = new URL(`${API_BASE}/${path.replace("{tenant}", t.tenant)}`);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${t.value}`, "ST-App-Key": env("service_titan_app_key") },
+      method: put === undefined ? "GET" : "PUT",
+      headers: {
+        Authorization: `Bearer ${t.value}`,
+        "ST-App-Key": env("service_titan_app_key"),
+        ...(put === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: put === undefined ? undefined : JSON.stringify(put),
       cache: "no-store",
     });
     if (res.status === 401) {
@@ -87,9 +92,19 @@ export async function stGet<T>(path: string, params: Record<string, string | num
       continue;
     }
     if (!res.ok) throw new ServiceTitanError(`ServiceTitan request failed (HTTP ${res.status})`, 502);
-    return (await res.json()) as T;
+    return res;
   }
   throw new ServiceTitanError("ServiceTitan is not responding right now", 503);
+}
+
+/** GET a tenant-scoped ServiceTitan path, e.g. "telecom/v3/tenant/{tenant}/calls". */
+export async function stGet<T>(path: string, params: Record<string, string | number>): Promise<T> {
+  return (await (await request(path, params)).json()) as T;
+}
+
+/** PUT to a tenant-scoped ServiceTitan path. The only write in the app: see markCallback in calls.ts. */
+export async function stPut(path: string, body: unknown): Promise<void> {
+  await request(path, {}, body);
 }
 
 /** Every page of a paged ServiceTitan list. */

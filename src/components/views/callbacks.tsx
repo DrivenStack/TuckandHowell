@@ -8,13 +8,13 @@ import { fmtElapsed, fmtInt } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
 import { fmt, fmtTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { useAppStore } from "@/store/app";
 import { useLiveCallbacks, useLiveHotLeads, useLocalRange, useNow } from "@/components/app/hooks";
 import { DataTable, type Col } from "@/components/common/data-table";
 import { DateRangePicker, EmptyState, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HotLeads } from "./hot-leads";
+import { DoneDialog } from "./done-dialog";
 import { NoteCell } from "./note-cell";
 
 const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
@@ -23,7 +23,7 @@ const TYPE_META: Record<CallbackType, { icon: LucideIcon; hint: string }> = {
   "Callback request": { icon: PhoneForwarded, hint: "The caller asked to be called back (tagged \"Callback\" in ServiceTitan by Broccoli AI)" },
 };
 
-type Status = "all" | "open" | "done";
+type Status = "open" | "done";
 
 type View = "callbacks" | "hot";
 /** Link straight to the hot leads with /callbacks#hot-leads */
@@ -47,10 +47,10 @@ export function CallbacksView() {
     window.history.replaceState(null, "", v === "hot" ? HOT_HASH : window.location.pathname);
   };
   const hotCount = hot.rows.filter((r) => r.status === "Hot").length;
-  const owed = live.rows.length;
+  const open = live.rows.filter((r) => !r.done).length;
 
   const views: { id: View; label: string; icon: LucideIcon; count: number | null }[] = [
-    { id: "callbacks", label: "Call backs", icon: ListChecks, count: live.status === "ready" ? owed : null },
+    { id: "callbacks", label: "Call backs", icon: ListChecks, count: live.status === "ready" ? open : null },
     { id: "hot", label: "Hot leads", icon: Flame, count: hot.status === "ready" ? hotCount : null },
   ];
 
@@ -90,7 +90,7 @@ export function CallbacksView() {
             <v.icon className={cn("size-4", v.id === "hot" && "text-warm")} aria-hidden />
             {v.label}
             {v.count !== null ? (
-              <span className={cn("num rounded-full px-1.5 text-caption", v.id === "hot" && v.count ? "bg-warm-tint text-warm-text" : "bg-subtle")}>{fmtInt(v.count)}</span>
+              <span className={cn("num rounded-full px-1.5 text-caption", !v.count ? "bg-subtle" : v.id === "hot" ? "bg-warm-tint text-warm-text" : "bg-alarm-tint text-alarm")}>{fmtInt(v.count)}</span>
             ) : null}
           </button>
         ))}
@@ -111,7 +111,7 @@ export function CallbacksView() {
       ) : live.status === "error" ? (
         <ConnectionError message={live.error} />
       ) : (
-        <Callbacks rows={live.rows} rangeLabel={range.label} preset={preset} justDone={live.justDone} justAdded={live.justAdded} error={live.error} />
+        <Callbacks rows={live.rows} reload={live.reload} preset={preset} justDone={live.justDone} justAdded={live.justAdded} error={live.error} />
       )}
     </div>
   );
@@ -154,25 +154,24 @@ export function StaleNotice({ error }: { error: string | null }) {
 
 function Callbacks({
   rows: all,
-  rangeLabel,
+  reload,
   preset,
   justDone,
   justAdded,
   error,
 }: {
   rows: CallbackRow[];
-  rangeLabel: string;
+  reload: () => Promise<void>;
   preset: RangePreset;
   justDone: string[];
   justAdded: string[];
   error: string | null;
 }) {
-  const overrides = useAppStore((s) => s.doneOverrides);
-  const setDone = useAppStore((s) => s.setDone);
   const [type, setType] = useState<CallbackType | "all">("all");
   const [status, setStatus] = useState<Status>("open");
   const [query, setQuery] = useState("");
-  const isDone = (r: CallbackRow) => overrides[String(r.callId)] ?? r.doneByData;
+  /** The call back being marked done (or put back), while its dialog is open */
+  const [asking, setAsking] = useState<CallbackRow | null>(null);
 
   // A one-second clock so "Waiting 45 sec" counts up live
   const baseNow = useNow();
@@ -189,7 +188,8 @@ function Callbacks({
     for (const id of justDone.slice(0, 3)) {
       const r = byId.get(id);
       if (!r) continue;
-      if (r.doneBy === "customer") toast.success(`Done: ${r.customerName} called us back${r.calledBackBy ? `, ${agentLabel(r.calledBackBy)} answered` : ""}`);
+      if (r.doneBy === "hand") toast.success(`Done: ${r.customerName}, marked by hand`);
+      else if (r.doneBy === "customer") toast.success(`Done: ${r.customerName} called us back${r.calledBackBy ? `, ${agentLabel(r.calledBackBy)} answered` : ""}`);
       else toast.success(`Done: ${r.customerName} was called back${r.calledBackBy ? ` by ${agentLabel(r.calledBackBy)}` : ""}`);
     }
     for (const id of justAdded.slice(0, 3)) {
@@ -200,13 +200,9 @@ function Callbacks({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [justDone, justAdded]);
 
-  const counts = useMemo(() => {
-    const byType: Record<string, number> = { all: all.length };
-    for (const t of CALLBACK_TYPES) byType[t] = all.filter((r) => r.type === t).length;
-    return byType;
-  }, [all]);
-  const open = all.filter((r) => !isDone(r)).length;
-  const reached = all.filter((r) => r.reachedCsr).length;
+  // Only open call backs are counted, so every number on the page means "still to do"
+  const openRows = useMemo(() => all.filter((r) => !r.done), [all]);
+  const open = openRows.length;
   const done = new Set(justDone);
   const added = new Set(justAdded);
 
@@ -214,8 +210,7 @@ function Callbacks({
   const qDigits = q.replace(/\D/g, "");
   const rows = all.filter((r) => {
     if (type !== "all" && r.type !== type) return false;
-    if (status === "open" && isDone(r)) return false;
-    if (status === "done" && !isDone(r)) return false;
+    if (r.done !== (status === "done")) return false;
     if (
       q &&
       !r.customerName.toLowerCase().includes(q) &&
@@ -225,9 +220,6 @@ function Callbacks({
       return false;
     return true;
   });
-  // Open calls on top (newest first), done calls below them
-  rows.sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || b.at - a.at);
-
   const columns: Col<CallbackRow>[] = [
     {
       id: "when",
@@ -261,10 +253,10 @@ function Callbacks({
       header: "Action needed",
       width: "11.5rem",
       // Open calls first, longest wait first; then done calls, slowest call back first
-      value: (r) => (isDone(r) ? 1e13 + (r.calledBackAt ? r.calledBackAt - r.at : 0) : -(now - r.at)),
+      value: (r) => (r.done ? 1e13 + (r.calledBackAt ? r.calledBackAt - r.at : 0) : -(now - r.at)),
       cell: (r) => (
         <span className="flex flex-col items-start gap-0.5 leading-tight">
-          {isDone(r) ? (
+          {r.done ? (
             r.calledBackAt && r.doneBy === "customer" ? (
               <span
                 className="flex flex-col gap-0.5"
@@ -273,10 +265,12 @@ function Callbacks({
                 <span className="text-muted-foreground">None, customer called us</span>
                 <span className="num text-caption text-muted-foreground">No call from us · after {fmtElapsed(r.calledBackAt - r.at)}</span>
               </span>
+            ) : r.doneBy === "hand" ? (
+              <HandDone r={r} />
             ) : (
               <>
                 <span className="text-muted-foreground">None{r.calledBackAt && r.calledBackBy ? `, called by ${agentLabel(r.calledBackBy)}` : ""}</span>
-                <span className="num text-caption text-muted-foreground">{r.calledBackAt ? `Called back after ${fmtElapsed(r.calledBackAt - r.at)}` : "Ticked done by hand"}</span>
+                <span className="num text-caption text-muted-foreground">{r.calledBackAt ? `Called back after ${fmtElapsed(r.calledBackAt - r.at)}` : null}</span>
               </>
             )
           ) : (
@@ -296,13 +290,13 @@ function Callbacks({
       header: "Done?",
       width: "4.75rem",
       sortable: false,
-      value: (r) => (isDone(r) ? 1 : 0),
+      value: (r) => (r.done ? 1 : 0),
       cell: (r) => (
         <label className="-m-2 inline-flex cursor-pointer items-center p-2" onClick={(e) => e.stopPropagation()}>
           <input
             type="checkbox"
-            checked={isDone(r)}
-            onChange={(e) => setDone(String(r.callId), e.target.checked)}
+            checked={r.done}
+            onChange={() => setAsking(r)}
             className="size-5 cursor-pointer rounded accent-[var(--success)]"
             aria-label={`Done: ${r.customerName}, ${r.type} call at ${fmtTime(r.at)}`}
           />
@@ -327,40 +321,26 @@ function Callbacks({
     {
       id: "action",
       header: "Action needed",
-      value: (r) => (isDone(r) ? (r.doneBy === "customer" ? "None, customer called us" : "None") : "Call back"),
+      value: (r) => (r.done ? (r.doneBy === "customer" ? "None, customer called us" : "None") : "Call back"),
     },
     { id: "by", header: "Called back by", value: (r) => (r.calledBackBy ? r.calledBackBy.trim() : "") },
     { id: "after", header: "Called back after", value: (r) => (r.calledBackAt ? fmtElapsed(r.calledBackAt - r.at) : "") },
-    { id: "done", header: "Done?", value: (r) => (isDone(r) ? "Yes" : "No") },
+    { id: "done", header: "Done?", value: (r) => (r.done ? "Yes" : "No") },
+    { id: "doneNote", header: "Done by hand: reason", value: (r) => r.handDone?.note ?? "" },
+    { id: "doneNoteBy", header: "Done by hand: by", value: (r) => r.handDone?.by ?? "" },
   ];
 
   // Nothing left to call back (and no search or type filter is hiding anything)
   const allHandled = all.length > 0 && status === "open" && open === 0 && !q && type === "all";
 
-  const statusTabs: { id: Status; label: string; count: number }[] = [
-    { id: "open", label: "Callback needed", count: open },
-    { id: "all", label: "All", count: all.length },
-    { id: "done", label: "Done", count: all.length - open },
+  const statusTabs: { id: Status; label: string }[] = [
+    { id: "open", label: "Callback needed" },
+    { id: "done", label: "Done" },
   ];
 
   return (
     <>
       <StaleNotice error={error} />
-
-      <section aria-label="Summary" className="mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-hero)] border border-line bg-panel sm:grid-cols-4">
-        {[
-          { label: "Call backs owed", value: all.length, sub: <span className="hidden lg:inline">{rangeLabel}</span>, tone: undefined },
-          { label: "Callback needed", value: open, sub: open ? "Nobody has called back yet" : "All handled", tone: open ? "text-alarm" : undefined },
-          { label: "Reached a CSR", value: reached, sub: `Spoke ${REACHED_MIN_SECONDS} sec or more, or called in`, tone: undefined },
-          { label: "Done", value: all.length - open, sub: "Called back, customer called us, or ticked by hand", tone: undefined },
-        ].map((c, i) => (
-          <div key={c.label} className={cn("p-5 sm:p-6", i % 2 === 0 && "border-r border-line", i < 2 && "border-b border-line sm:border-b-0", i === 1 && "sm:border-r")}>
-            <p className="text-small text-muted-foreground">{c.label}</p>
-            <p className={cn("num mt-2 text-[2.25rem] leading-none font-semibold tracking-[-0.03em]", c.tone)}>{fmtInt(c.value)}</p>
-            <p className="mt-2 text-caption text-muted-foreground">{c.sub}</p>
-          </div>
-        ))}
-      </section>
 
       {/* Filters */}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -379,7 +359,9 @@ function Callbacks({
               >
                 <Icon className="size-4" aria-hidden />
                 {t === "all" ? "All types" : t}
-                <span className={cn("num rounded-full px-1.5 text-caption", active ? "bg-white/15" : "bg-subtle")}>{counts[t] ?? 0}</span>
+                {t !== "all" && status === "open" ? (
+                  <span className={cn("num rounded-full px-1.5 text-caption", active ? "bg-white/15" : "bg-subtle")}>{openRows.filter((r) => r.type === t).length}</span>
+                ) : null}
               </button>
             );
           })}
@@ -396,7 +378,6 @@ function Callbacks({
                 className={cn("flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-small whitespace-nowrap", status === s.id ? "bg-ink text-on-ink" : "text-muted-foreground hover:text-ink")}
               >
                 {s.label}
-                <span className="num opacity-70">{s.count}</span>
               </button>
             ))}
           </div>
@@ -408,41 +389,123 @@ function Callbacks({
       </div>
 
       <DataTable
-        caption="Call backs owed"
+        caption={status === "open" ? "Call backs needed" : "Call backs done"}
         rows={rows}
         columns={columns}
         csvColumns={csvColumns}
         rowKey={(r) => r.id}
         animateRows
+        mobileCard={(r) => <CallbackCard r={r} now={now} onDone={() => setAsking(r)} />}
         pageSize={25}
         csvName={`callbacks-${preset}`}
-        rowClassName={(r) => (done.has(r.id) ? "bg-success-tint" : added.has(r.id) ? "bg-cool-tint" : !isDone(r) ? "bg-alarm-tint/40" : undefined)}
+        rowClassName={(r) => (done.has(r.id) ? "bg-success-tint" : added.has(r.id) ? "bg-cool-tint" : undefined)}
         empty={
           <EmptyState
             icon={ListChecks}
-            title={allHandled ? "No call backs needed right now" : all.length ? "No calls match" : "No call backs owed in this period"}
+            title={allHandled ? "No call backs needed right now" : all.length ? "No calls match" : "No call backs needed in this period"}
             className="rounded-[var(--radius-panel)] border border-dashed border-line-strong"
           >
             {allHandled
-              ? "Every call in this period has been handled. Choose All to see them."
+              ? "Every caller in this period has been handled. Choose Done to see them."
               : all.length
-                ? "Try another type, status or date range, or clear the search."
+                ? `Try ${status === "open" ? "the Done list" : "Callback needed"}, another type or date range, or clear the search.`
                 : "New ones will appear here within 15 seconds of reaching ServiceTitan."}
           </EmptyState>
         }
       />
 
-      <p className="mt-4 text-caption text-muted-foreground">
-        Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI tagged &quot;Callback&quot; because the caller asked to be called back (booked calls are left out). Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have an agent on them, are not shown. A call back is any
-        outbound call to the caller&apos;s number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days; it marks the row done. If nobody calls back but the caller calls us
-        again later and a CSR answers, the row is done too, marked &quot;no call back from us&quot;.
-        Attempts count our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more, or the caller reaching a CSR.
-        Picked up by shows who answered the call: Broccoli AI (the agent &quot;Broccoli&quot; in ServiceTitan), a CSR, or nobody. What happened is the call&apos;s Call Memo in ServiceTitan (Broccoli AI&apos;s summary or the CSR&apos;s note), or its call reason when there is no memo;
-        ServiceTitan&apos;s automatic job notes such as &quot;Booked&quot; or &quot;Added note&quot; are left out. Whose line rang is not recorded in ServiceTitan when
-        nobody picks up; Dialpad can add it once connected.
-      </p>
+      <details className="mt-4 text-caption text-muted-foreground">
+        <summary className="w-fit cursor-pointer py-1 font-medium hover:text-ink">How this list works</summary>
+        <p className="mt-1">
+          Abandoned is ServiceTitan&apos;s call type for callers who hung up before anyone answered. Missed is any other inbound call with no agent on it. Callback request is a call Broccoli AI
+          tagged &quot;Callback&quot; because the caller asked to be called back (booked calls are left out). Calls ServiceTitan types &quot;Not a lead&quot;, and calls typed Abandoned that have
+          an agent on them, are not shown.
+        </p>
+        <p className="mt-2">
+          A call is done when we call the number within {Math.round(RETURN_WINDOW_MS / 86_400_000)} days, when the caller calls again and a CSR answers, or when someone marks it done with a reason.
+          The reason is saved in the call&apos;s memo in ServiceTitan, so everyone sees it. Attempts count our outbound calls. Reached CSR means a call of {REACHED_MIN_SECONDS} seconds or more,
+          or the caller reaching a CSR.
+        </p>
+        <p className="mt-2">
+          What happened is the call&apos;s memo in ServiceTitan (Broccoli AI&apos;s summary or the CSR&apos;s note), or its call reason when there is no memo. Whose line rang is not recorded in
+          ServiceTitan when nobody picks up; Dialpad can add it once connected.
+        </p>
+      </details>
       <SourceNote source="ServiceTitan, live" className="mt-2" />
+      {asking ? <DoneDialog row={asking} onClose={() => setAsking(null)} onSaved={reload} /> : null}
     </>
+  );
+}
+
+/** Marked done by hand: the reason, and who marked it when */
+function HandDone({ r }: { r: CallbackRow }) {
+  if (!r.handDone) return null;
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="break-words">{r.handDone.note}</span>
+      <span className="num text-caption text-muted-foreground">
+        Done by hand by {r.handDone.by}, {fmt(r.handDone.at, "MMM d")} {fmtTime(r.handDone.at)}
+      </span>
+    </span>
+  );
+}
+
+/** How a done call was sorted, in one short line */
+function doneLine(r: CallbackRow): string {
+  const after = r.calledBackAt ? ` after ${fmtElapsed(r.calledBackAt - r.at)}` : "";
+  if (r.doneBy === "customer") return `They called us again${after}`;
+  return `${r.calledBackBy ? `${agentLabel(r.calledBackBy)} called` : "Called"} back${after}`;
+}
+
+/** One call back on a phone: who, when, how long they have waited, what they said, and one button */
+function CallbackCard({ r, now, onDone }: { r: CallbackRow; now: number; onDone: () => void }) {
+  const m = TYPE_META[r.type];
+  const unknown = r.customerName === "Unknown caller";
+  return (
+    <div className="flex h-full flex-col gap-3 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="num truncate text-body font-semibold">{unknown ? r.phone : r.customerName}</p>
+          <p className="num mt-0.5 text-small text-muted-foreground">{unknown ? "Unknown caller" : r.phone}</p>
+        </div>
+        {r.done ? (
+          <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-success-tint px-2.5 text-caption font-medium text-success">
+            <Check className="size-3.5" aria-hidden />
+            Done
+          </span>
+        ) : (
+          <span className="num inline-flex h-6 shrink-0 items-center rounded-full bg-alarm-tint px-2.5 text-caption font-medium whitespace-nowrap text-alarm">Waiting {fmtElapsed(now - r.at)}</span>
+        )}
+      </div>
+      <p className="num flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+        <span className="inline-flex items-center gap-1 font-medium text-ink">
+          <m.icon className="size-3.5 text-muted-foreground" aria-hidden />
+          {r.type}
+        </span>
+        <span aria-hidden>·</span>
+        <span>
+          {fmt(r.at, "MMM d")}, {fmtTime(r.at)}
+        </span>
+        {r.voicemail ? (
+          <span className="inline-flex items-center gap-1">
+            <Voicemail className="size-3.5" aria-hidden />
+            Voicemail
+          </span>
+        ) : null}
+      </p>
+      {r.note ? (
+        <div className="text-small">
+          <NoteCell note={r.note} />
+        </div>
+      ) : null}
+      {r.done ? (
+        <div className="rounded-[10px] bg-subtle px-3 py-2 text-small">{r.doneBy === "hand" ? <HandDone r={r} /> : doneLine(r)}</div>
+      ) : null}
+      <Button variant={r.done ? "quiet" : "outline"} className={cn("mt-auto", r.done ? "-mb-2 -ml-4 w-fit" : "w-full")} onClick={onDone}>
+        {r.done ? null : <Check aria-hidden />}
+        {r.done ? "Put back on the list" : "Mark done"}
+      </Button>
+    </div>
   );
 }
 

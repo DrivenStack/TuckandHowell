@@ -9,27 +9,22 @@ export const THEME_STORAGE_KEY = "th-theme";
 
 interface AppState {
   theme: ThemeChoice;
-  /** Manual "Done?" ticks on the Callbacks tab, keyed by ServiceTitan call id. Overrides what the data says. */
-  doneOverrides: Record<string, boolean>;
   setTheme: (theme: ThemeChoice) => void;
-  setDone: (callId: string, done: boolean) => void;
 }
 
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: "system",
-      doneOverrides: {},
       setTheme: (theme) => set({ theme }),
-      setDone: (callId, done) => set((s) => ({ doneOverrides: { ...s.doneOverrides, [callId]: done } })),
     }),
     {
       name: "th-call-center",
-      version: 4,
-      // Older saved versions had dummy-data settings; only theme and real call ticks are kept
+      version: 5,
+      // Older saved versions also had Done ticks; those are now saved in ServiceTitan with a reason
       migrate: (persisted) => {
         const p = (persisted ?? {}) as Partial<AppState>;
-        return { theme: p.theme ?? "system", doneOverrides: {} } as AppState;
+        return { theme: p.theme ?? "system" } as AppState;
       },
       storage: createJSONStorage(() => {
         try {
@@ -43,7 +38,7 @@ export const useAppStore = create<AppState>()(
       }),
       // Rehydrated after mount (see AppProviders) so server and first client render match.
       skipHydration: true,
-      partialize: (s) => ({ theme: s.theme, doneOverrides: s.doneOverrides }),
+      partialize: (s) => ({ theme: s.theme }),
     },
   ),
 );

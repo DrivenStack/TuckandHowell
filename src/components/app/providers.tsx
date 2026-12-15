@@ -19,7 +19,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   );
 }
 
-/** Rehydrate saved settings (theme, Done ticks) after mount so server and first client render match. */
+/** Rehydrate saved settings (theme) after mount so server and first client render match. */
 function StoreBootstrap() {
   useEffect(() => {
     try {

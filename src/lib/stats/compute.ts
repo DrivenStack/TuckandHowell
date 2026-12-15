@@ -4,7 +4,7 @@
  *
  * Definitions (also shown on the page):
  *  - Call back outcome: from the call back rules in callbacks/live.ts. We called back, they
- *    called us (and a CSR answered), or still open.
+ *    called us (and a CSR answered), someone marked it done by hand, or still open.
  *  - Lead: an inbound call typed Booked or Unbooked (ServiceTitan's lead calls), or any call we
  *    owe a call back. Calls typed Not a lead or Excused are not leads.
  *  - A lead's job: the job booked on that call (ServiceTitan links them), otherwise the first job
@@ -16,7 +16,7 @@
  *  - Invoiced: invoice totals for the job. Paid: total minus the balance still owed.
  */
 import { buildHotLeads, summarizeHotLeads } from "@/lib/callbacks/hot-leads";
-import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type CallbackRow, type LiveCall } from "@/lib/callbacks/live";
+import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type LiveCall } from "@/lib/callbacks/live";
 import { median } from "@/lib/format";
 import { DAY, fmt, nyParts, nyStartOfMonth, nyTime } from "@/lib/time";
 import type { AgentRow, Bucket, Campaign, CampaignRow, Invoice, Job, LeadOutcome, LeadRow, SpeedBookingRow, StatsData } from "./types";
@@ -113,16 +113,15 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   /* ---------- Call back outcomes ---------- */
   const us = rows.filter((r) => r.doneBy === "us");
   const customer = rows.filter((r) => r.doneBy === "customer");
-  const open = rows.filter((r) => !r.doneByData);
+  const hand = rows.filter((r) => r.doneBy === "hand");
+  const open = rows.filter((r) => !r.done);
   const usTimes = us.map((r) => r.returnMs).filter((v): v is number => v !== null);
   const customerTimes = customer.map((r) => (r.calledBackAt ?? r.at) - r.at);
   const bins = timeBins(from, to);
-  const countBy = (list: CallbackRow[]) =>
-    binCounts(
-      bins,
-      list.map((r) => r.at),
-    );
-  const [usBins, customerBins, openBins] = [countBy(us), countBy(customer), countBy(open)];
+  const openBins = binCounts(
+    bins,
+    open.map((r) => r.at),
+  );
 
   /* ---------- Call back time vs booking ---------- */
   const speedVsBooking: SpeedBookingRow[] = SPEED_BUCKETS.map((b) => {
@@ -196,7 +195,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   const leads: LeadRow[] = leadCalls
     .map((c) => {
       const r = rowByCall.get(c.id);
-      const outcome: LeadOutcome = !r ? "Answered" : r.doneBy === "us" ? "We called back" : r.doneBy === "customer" ? "They called us" : "Still open";
+      const outcome: LeadOutcome = !r ? "Answered" : r.doneBy === "us" ? "We called back" : r.doneBy === "customer" ? "They called us" : r.doneBy === "hand" ? "Done by hand" : "Still open";
       const l = linked.get(c.id);
       return {
         callId: c.id,
@@ -254,18 +253,16 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     totals: {
       inboundCalls: inbound.length,
       leads: leads.length,
-      callbacksOwed: rows.length,
       jobsBooked: jobsInRange.length,
       invoiced: jobsInRange.reduce((s, j) => s + invoicedOf(j.id), 0),
       paid: jobsInRange.reduce((s, j) => s + paidOf(j.id), 0),
     },
-    outcomes: { us: us.length, customer: customer.length, hand: 0, open: open.length },
-    callbacks: rows.map((r) => ({ callId: r.callId, at: r.at, outcome: r.doneBy ?? "open" })),
+    outcomes: { us: us.length, customer: customer.length, hand: hand.length, open: open.length },
     usSpeed: { buckets: buckets(usTimes), medianMs: usTimes.length ? median(usTimes) : null },
     customerSpeed: { buckets: buckets(customerTimes), medianMs: customerTimes.length ? median(customerTimes) : null },
     trend: {
       unit: bins.unit,
-      points: bins.starts.map((start, i) => ({ start, label: bins.labels[i], us: usBins[i], hand: 0, customer: customerBins[i], open: openBins[i] })),
+      points: bins.starts.map((start, i) => ({ start, label: bins.labels[i], open: openBins[i] })),
     },
     speedVsBooking,
     campaigns: [...campaignRows.values()].sort((a, b) => b.calls - a.calls || b.jobs - a.jobs),
