@@ -35,7 +35,8 @@ export function DoneDialog({ row, onClose, onSaved }: { row: CallbackRow; onClos
       await onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save to ServiceTitan.");
+      // fetch throws a TypeError when the phone or computer is offline
+      setError(err instanceof TypeError ? "No connection. Check the internet and try again." : err instanceof Error ? err.message : "Could not save to ServiceTitan.");
       setSaving(false);
     }
   };

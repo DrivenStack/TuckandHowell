@@ -1,9 +1,10 @@
 # Tuck & Howell Call Center
 
-A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has two tabs:
+A mobile-first web app for Tuck & Howell's call center, running on **live ServiceTitan data**. It has three tabs:
 
 - **Stats**: a dashboard for any date range (up to 62 days). It answers: did we call them back and how fast, did they call us back, which call backs are still open, which campaigns bring calls and booked jobs, what each lead was invoiced and paid, whether faster call backs book more jobs, and how each agent performs (green to red). To hide it, set `SHOW_STATS = false` in `src/components/layout/nav.ts`; `/` then opens Callbacks.
-- **Callbacks:** a live table of every missed and abandoned call. Every count on it is of open calls only. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose Done to see the finished ones; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`).
+- **Callbacks:** a live table of every missed and abandoned call. Every count on it is of open calls only. It opens on **Callback needed**: only the calls nobody has called back yet (the red rows). Choose Done to see the finished ones; when someone calls a customer back, the row turns done and leaves the Callback needed list. New calls appear on their own. A second view, **Hot leads**, lists callers who asked for new work and did not book (link: `/callbacks#hot-leads`), with 3 follow-up tries to tick per lead.
+- **Scorecard**: a weekly scorecard (Monday to Sunday): missed calls, declined calls, cancellation rate and cancellation reasons, next to the week before. The week is kept in the address (`/scorecard?week=2026-12-14`), so a reload shows the same week.
 
 There is no dummy data. Every number comes from ServiceTitan's Telecom API.
 
@@ -69,6 +70,8 @@ Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only
 
 `GET /api/stats?from=<ms>&to=<ms>` (server, signed in only) reads calls, jobs, invoices, campaigns and employees from ServiceTitan (read only) and works out every number in `src/lib/stats/compute.ts` (tested in `compute.test.ts`). The page refreshes it every minute. The first load of a new date range can take about 20 seconds; after that it is near instant.
 
+The top tiles: **Calls in**, **Open call backs**, **Booked calls** (inbound calls the CSR typed Booked; the number Lace AI reports as booked), **Jobs created** (every job created in the dates, from calls, the web scheduler, the office and recalls), **Invoiced** and **Paid**.
+
 | Section | How it is worked out |
 |---|---|
 | Call backs | Only call backs that are **still open** are counted, with the same rules as the Callbacks page, so the number always equals Callback needed for the same date range. How fast we call back is shown as shares, not counts. |
@@ -94,7 +97,7 @@ All in `src/lib/callbacks/live.ts`, tested in `live.test.ts`:
 | Callback speed | From the missed call to the first call back. Overnight calls are timed from 7 am. |
 | Picked up by | Who answered the call: **Broccoli AI** (agent "Broccoli" in ServiceTitan), a **CSR** (with their name), or **nobody**. Shown above the memo, and in the CSV. |
 | What happened | The call's **Call Memo** in ServiceTitan (Broccoli AI's summary or the CSR's note). ServiceTitan's automatic job notes ("Booked", "Added note"...) are left out; with no memo, the call reason is shown. |
-| Done? | Ticked automatically by a call back. To tick it by hand you write a short reason. The app adds one line to the call's **Call Memo** in ServiceTitan, such as `Call back done (12/15/2026 10:40 am, lindsey): Spoke by text`, and reads it back on every sync, so it is done for everyone. Unticking adds `Call back reopened (...)`; the call is then open until there is new contact. The last line wins. The call type and everything else on the call stay as they are. Code: `src/lib/callbacks/done-note.ts` and `markCallback` in `src/lib/servicetitan/calls.ts`, the only place the app writes to ServiceTitan (needs the calls write permission). |
+| Done? | Ticked automatically by a call back. To tick it by hand you write a short reason. The app adds one line to the call's **Call Memo** in ServiceTitan, such as `Call back done (12/15/2026 10:40 am, lindsey): Spoke by text`, and reads it back on every sync, so it is done for everyone. Unticking adds `Call back reopened (...)`; the call is then open until there is new contact. The last line wins. The call type and everything else on the call stay as they are. Code: `src/lib/callbacks/done-note.ts` and `markCallback` in `src/lib/servicetitan/calls.ts`. Done notes and hot lead tries are the only things the app writes to ServiceTitan: one line added to a call memo (needs the calls write permission). |
 
 Phone numbers are matched on their last 10 digits, so `+18645550101` and `(864) 555-0101` are the same caller.
 
@@ -115,8 +118,21 @@ All in `src/lib/callbacks/hot-leads.ts`, tested in `hot-leads.test.ts`. Served b
 | Lost | Not booked within 7 days of the call |
 | One lead per number | Several Unbooked calls from one number in the range are one lead, shown at the latest call with "Called N times" |
 | Follow-up calls | Our outbound calls to the number after the lead call; reached means one lasted 20 seconds or more |
+| Follow-up tries | 3 boxes per lead. Ticking the next box asks what happened (No answer, Talked still deciding, Declined) and an optional note, and adds a line to the lead call's **Call Memo** in ServiceTitan, such as `Hot lead try 1 (12/22/2026 10:40 am, lindsey): No answer - left a voicemail`. Only the last try can be unticked (adds `Hot lead try 1 undone (...)`). Code: `src/lib/callbacks/lead-touches.ts` and `markLeadTry` in `src/lib/servicetitan/calls.ts`. |
+| Done | All 3 tries ticked, or the customer Declined on any try. A Done lead leaves the Hot list. Booked still wins over Done. A new Unbooked call from the same number starts a new lead with fresh tries. |
 
-The Stats page has a Hot leads panel with the same numbers: booked, still hot, lost, and hot leads nobody has called yet.
+The Stats page has a Hot leads panel with the same numbers: booked, still hot, done, lost, and hot leads nobody has called yet (no follow-up call and no try ticked).
+
+## Weekly scorecard
+
+`GET /api/scorecard?week=<ms>` (server, signed in only) reads calls, jobs and job cancellations from ServiceTitan (read only), for the chosen week and the week before, up to 12 weeks back. Rules in `src/lib/stats/scorecard.ts`, tested in `scorecard.test.ts`. Refreshed every minute.
+
+| Number | How it is worked out |
+|---|---|
+| Missed calls | The same calls as the Callbacks page, typed Abandoned or Missed, received that week. Still open: nobody has called back and they have not got through since. |
+| Declined calls | Inbound lead calls typed **Unbooked**: the caller wanted work and did not book. Shown as a share of all lead calls (Booked + Unbooked), with the call reasons. Hot leads marked Declined on a follow-up try that week are counted beside it. |
+| Cancellation rate | Of the jobs created that week, the share now **Canceled** in ServiceTitan. A job canceled later still counts against the week it was booked, so a recent week can go up. |
+| Cancellation reasons | The cancel reason (and note) picked in ServiceTitan for those canceled jobs (job cancel logs export). Old reasons renamed "...deactivated" show their plain name. |
 
 ## Folder structure
 
@@ -125,10 +141,13 @@ src/
   app/
     page.tsx                  Stats
     callbacks/page.tsx        Callbacks
+    scorecard/page.tsx        Weekly scorecard
     api/callbacks/route.ts    Live call backs endpoint (server)
     api/callbacks/done/route.ts  Marks a call back done, with a reason (server)
     api/stats/route.ts        Stats endpoint (server)
     api/hot-leads/route.ts    Hot leads endpoint (server)
+    api/hot-leads/try/route.ts  Saves a hot lead follow-up try (server)
+    api/scorecard/route.ts    Weekly scorecard endpoint (server)
   components/
     app/                      Providers (theme) and hooks (clock, live polling, layout)
     layout/                   App shell: sidebar, header with live status
@@ -136,16 +155,18 @@ src/
     common/                   Page header, date range picker, sortable paged table (TanStack), empty states
     ui/                       shadcn/ui primitives (Radix), styled to DESIGN.md
     stats/                    Stats dashboard sections
-    views/                    stats.tsx, callbacks.tsx, hot-leads.tsx
+    views/                    stats.tsx, callbacks.tsx, hot-leads.tsx, scorecard.tsx, done and try dialogs
   lib/
     servicetitan/
       client.ts               Sign-in, token cache, paged GETs, one PUT (server only)
-      calls.ts                Live call cache with incremental sync, done notes (server only)
-      business.ts             Jobs, invoices, campaigns and employees (server only)
+      calls.ts                Live call cache with incremental sync, done notes and hot lead tries (server only)
+      business.ts             Jobs, invoices, job cancellations, campaigns and employees (server only)
     callbacks/live.ts         Call back rules, speed groups, time bins (shared)
     callbacks/done-note.ts    The "Call back done" line in a call's memo (shared)
     callbacks/hot-leads.ts    Hot lead rules (shared)
+    callbacks/lead-touches.ts The "Hot lead try" lines in a call's memo (shared)
     stats/compute.ts          Every Stats number (shared)
+    stats/scorecard.ts        Every weekly scorecard number (shared)
     metrics/definitions.ts    Name, plain explanation, formula and source of every number
     range.ts, format.ts, time.ts
   store/                      Zustand: theme (saved), live connection status

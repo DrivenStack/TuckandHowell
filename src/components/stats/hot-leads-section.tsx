@@ -6,10 +6,11 @@ import { HOT_LEAD_DAYS, type HotLeadSummary } from "@/lib/callbacks/hot-leads";
 import { fmtInt, fmtPct, ratio } from "@/lib/format";
 import { Panel, Swatch } from "./parts";
 
-/** Booked, still hot, lost: the same three colors as the call back outcomes (blue, amber, red) */
+/** Booked, still hot, done, lost: the call back outcome colors (blue, amber, gray for finished by hand, red) */
 const PARTS = [
   { k: "booked", label: "Booked", color: "var(--outcome-us)" },
   { k: "hot", label: "Still hot", color: "var(--outcome-customer)" },
+  { k: "done", label: "Done (3 tries or declined)", color: "var(--outcome-hand)" },
   { k: "lost", label: "Lost", color: "var(--outcome-open)" },
 ] as const;
 
@@ -19,7 +20,7 @@ export function HotLeadsSection({ data: s }: { data: HotLeadSummary }) {
       id="hot-leads"
       title="Hot leads"
       question="Callers who wanted new work but did not book. Did we win them back?"
-      info={`Calls a CSR or Broccoli AI picked up that ServiceTitan typed Unbooked (leaving out Wrong Number and Don't Provide Service Needed). Hot for ${HOT_LEAD_DAYS} days, then lost. Booked when the customer gets a job after the call, or the number has a Booked call after it.`}
+      info={`Calls a CSR or Broccoli AI picked up that ServiceTitan typed Unbooked (leaving out Wrong Number and Don't Provide Service Needed). Hot for ${HOT_LEAD_DAYS} days, then lost. Booked when the customer gets a job after the call, or the number has a Booked call after it. Done when all 3 follow-up tries are ticked, or the customer declined.`}
       actions={
         <Link href="/callbacks#hot-leads" className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-small font-medium hover:bg-subtle">
           See them in Callbacks

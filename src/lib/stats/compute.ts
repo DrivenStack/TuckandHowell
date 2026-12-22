@@ -257,6 +257,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     syncedAt,
     totals: {
       inboundCalls: inbound.length,
+      bookedCalls: inbound.filter((c) => c.callType === "Booked").length,
       leads: leads.length,
       jobsBooked: jobsInRange.length,
       invoiced: jobsInRange.reduce((s, j) => s + invoicedOf(j.id), 0),

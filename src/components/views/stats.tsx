@@ -10,7 +10,6 @@ import { fmtInt, fmtUsd } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
 import type { StatsData } from "@/lib/stats/types";
 import { fmt } from "@/lib/time";
-import { cn } from "@/lib/utils";
 import { useLiveStats, useLocalRange } from "@/components/app/hooks";
 import { DateRangePicker, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { AgentsSection } from "@/components/stats/agents-section";
@@ -95,14 +94,15 @@ function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
       sub: open ? "Still waiting for a call" : "All handled",
       tone: open ? "text-alarm" : undefined,
     },
-    { label: "Jobs booked", value: fmtInt(t.jobsBooked), sub: "Created in these dates" },
+    { label: "Booked calls", value: fmtInt(t.bookedCalls), sub: "Calls in typed Booked" },
+    { label: "Jobs created", value: fmtInt(t.jobsBooked), sub: "From calls, web and office" },
     { label: "Invoiced", value: fmtUsd(t.invoiced), sub: "For those jobs" },
     { label: "Paid", value: fmtUsd(t.paid), sub: `${fmtUsd(Math.max(0, t.invoiced - t.paid))} still owed` },
   ];
   return (
-    <section aria-label="Totals" className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-5">
-      {tiles.map((c, i) => (
-        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} tone={c.tone} className={cn("bg-panel", i === tiles.length - 1 && "col-span-2 lg:col-span-1")} />
+    <section aria-label="Totals" className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-3 xl:grid-cols-6">
+      {tiles.map((c) => (
+        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} tone={c.tone} className="bg-panel" />
       ))}
     </section>
   );

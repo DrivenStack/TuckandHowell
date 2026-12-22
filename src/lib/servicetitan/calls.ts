@@ -9,10 +9,12 @@
  * CSR's note) are only in ServiceTitan's export API, so they are pulled from there and kept
  * up to date with its continuation token.
  *
- * Marking a call back done by hand adds a line to that memo (markCallback). Nothing else in
- * ServiceTitan is ever written.
+ * Marking a call back done by hand (markCallback) or ticking a hot lead try (markLeadTry) adds a
+ * line to that memo. Nothing else in ServiceTitan is ever written.
  */
 import { addMark, readMark } from "@/lib/callbacks/done-note";
+import { isHotLeadCall } from "@/lib/callbacks/hot-leads";
+import { addTry, readTries, tryProblem, type TryOutcome } from "@/lib/callbacks/lead-touches";
 import { CALLBACK_TAG, typeOf, type LiveCall } from "@/lib/callbacks/live";
 import { ServiceTitanError, stGet, stGetAll, stPut } from "./client";
 
@@ -203,34 +205,59 @@ const details = (c: RawCall["leadCall"]) =>
   JSON.stringify([c.callType, c.customer?.id ?? null, c.reason?.name ?? null, c.agent?.id ?? null, c.campaign?.id ?? null, (c.tags ?? []).map((t) => t.id).sort()]);
 
 /**
- * Mark a call back done by hand (with a reason), or put it back on the list, by adding a line
- * to the call's memo in ServiceTitan. The memo already there is kept.
+ * Add a line to a call memo in ServiceTitan, keeping the memo already there. `next` gets the call
+ * and its newest memo and returns the new memo, or null when there is nothing to add. It throws
+ * a ServiceTitanError to refuse.
  */
-export async function markCallback(callId: number, mark: { done: boolean; note: string; by: string }): Promise<void> {
+async function appendToMemo(callId: number, next: (call: LiveCall, memo: string | null) => string | null): Promise<void> {
   const path = `${CALL}/${callId}`;
   const before = (await stGet<RawCall>(path, {})).leadCall;
   // Loads the call and its memo when the server has not seen it yet
   await syncCalls(Date.parse(before.receivedOn));
   await run(async () => {
     const call = cache.calls.get(callId);
-    if (!call || !typeOf(call)) throw new ServiceTitanError("This call does not need a call back any more.", 409);
+    if (!call) throw new ServiceTitanError("This call was not found.", 404);
     // The newest memo first: writing on top of an old copy would lose what someone else just added
     if (cache.loadedFrom === null) throw new ServiceTitanError("Calls are still loading. Try again in a moment.", 503);
     await syncMemos(cache.loadedFrom - 86_400_000);
     const memo = cache.memos.get(callId) ?? null;
-    const current = readMark(memo);
-    // Someone else did the same a moment ago: nothing to add
-    if (current?.kind === (mark.done ? "done" : "reopened")) return;
+    const updated = next(call, memo);
+    if (updated === null) return;
 
-    const next = addMark(memo, { kind: mark.done ? "done" : "reopened", at: Date.now(), by: mark.by, note: mark.note });
-    await stPut(path, { excuseMemo: next });
+    await stPut(path, { excuseMemo: updated });
 
     const after = (await stGet<RawCall>(path, {})).leadCall;
-    cache.memos.set(callId, next);
+    cache.memos.set(callId, updated);
     cache.written.set(callId, Date.parse(after.modifiedOn));
     if (details(after) !== details(before)) {
       console.error("[servicetitan] Saving a memo also changed other details of call", callId, "before", details(before), "after", details(after));
       throw new ServiceTitanError("The note was saved, but other details of this call changed in ServiceTitan. Please check the call there.", 502);
     }
+  });
+}
+
+/**
+ * Mark a call back done by hand (with a reason), or put it back on the list, by adding a line
+ * to the call's memo in ServiceTitan.
+ */
+export function markCallback(callId: number, mark: { done: boolean; note: string; by: string }): Promise<void> {
+  return appendToMemo(callId, (call, memo) => {
+    if (!typeOf(call)) throw new ServiceTitanError("This call does not need a call back any more.", 409);
+    // Someone else did the same a moment ago: nothing to add
+    if (readMark(memo)?.kind === (mark.done ? "done" : "reopened")) return null;
+    return addMark(memo, { kind: mark.done ? "done" : "reopened", at: Date.now(), by: mark.by, note: mark.note });
+  });
+}
+
+/**
+ * Save a hot lead follow-up try, or untick the last one, by adding a line to the lead call's
+ * memo in ServiceTitan.
+ */
+export function markLeadTry(callId: number, t: { n: number; undo: boolean; outcome: TryOutcome; note: string; by: string }): Promise<void> {
+  return appendToMemo(callId, (call, memo) => {
+    if (!isHotLeadCall(call)) throw new ServiceTitanError("This call is not a hot lead.", 409);
+    const problem = tryProblem(readTries(memo), t.n, t.undo);
+    if (problem) throw new ServiceTitanError(problem, 409);
+    return addTry(memo, { ...t, at: Date.now() });
   });
 }

@@ -14,6 +14,7 @@
  * marks it done by hand with a reason (saved in the call's memo, see done-note.ts).
  */
 import { readMark, stripMarks } from "./done-note";
+import { stripTries } from "./lead-touches";
 import { clockStart, DAY, HOUR, MINUTE, nyAddDays, nyParts, nyStartOfDay } from "@/lib/time";
 
 /** The parts of a ServiceTitan call this app uses (no recordings, no internal ids) */
@@ -129,7 +130,7 @@ const SYSTEM_MEMO =
 
 /** A short, readable "what happened" for a call: its memo (without Broccoli's leading "-"), else its reason */
 export function callNote(c: Pick<LiveCall, "memo" | "reason">): string | null {
-  const memo = stripMarks(c.memo ?? "")
+  const memo = stripTries(stripMarks(c.memo ?? ""))
     .split(/\r?\n/)
     .map((l) => l.trim().replace(/^-+\s*/, ""))
     .filter((l) => l && !SYSTEM_MEMO.test(l))

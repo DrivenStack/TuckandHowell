@@ -1,4 +1,4 @@
-import { ListChecks, type LucideIcon, PieChart } from "lucide-react";
+import { ClipboardList, ListChecks, type LucideIcon, PieChart } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -12,6 +12,7 @@ export const SHOW_STATS = true;
 export const NAV: NavItem[] = [
   ...(SHOW_STATS ? [{ href: "/", label: "Stats", icon: PieChart }] : []),
   { href: "/callbacks", label: "Callbacks", icon: ListChecks },
+  { href: "/scorecard", label: "Scorecard", icon: ClipboardList },
 ];
 
 /** Where the logo and "/" take you */

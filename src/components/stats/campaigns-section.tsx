@@ -13,7 +13,7 @@ const JOBS = "var(--series-csr)";
 
 type SortKey = "jobs" | "calls" | "invoiced";
 const SORTS: { id: SortKey; label: string }[] = [
-  { id: "jobs", label: "Jobs booked" },
+  { id: "jobs", label: "Jobs created" },
   { id: "calls", label: "Calls" },
   { id: "invoiced", label: "Invoiced" },
 ];
@@ -51,7 +51,7 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
     { id: "leadCalls", header: "Lead calls", align: "right", value: (r) => r.leadCalls, cell: (r) => fmtInt(r.leadCalls) },
     { id: "bookedCalls", header: "Booked calls", align: "right", value: (r) => r.bookedCalls, cell: (r) => fmtInt(r.bookedCalls) },
     { id: "conversion", header: "Conversion", align: "right", value: (r) => r.conversion, cell: (r) => (r.leadCalls ? fmtPct(r.conversion) : "–") },
-    { id: "jobs", header: "Jobs booked", align: "right", value: (r) => r.jobs, cell: (r) => <span className="font-medium">{fmtInt(r.jobs)}</span> },
+    { id: "jobs", header: "Jobs created", align: "right", value: (r) => r.jobs, cell: (r) => <span className="font-medium">{fmtInt(r.jobs)}</span> },
     { id: "invoiced", header: "Invoiced", align: "right", value: (r) => Math.round(r.invoiced), cell: (r) => fmtUsd(r.invoiced) },
     { id: "paid", header: "Paid", align: "right", value: (r) => Math.round(r.paid), cell: (r) => fmtUsd(r.paid) },
   ];
@@ -61,7 +61,7 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
       id="campaigns"
       title="Campaigns"
       question="Which marketing brings calls, and which brings booked jobs?"
-      info={`Each call is matched to the campaign ServiceTitan put on it, or else to the campaign whose tracking number was dialed. Lead calls are calls typed Booked or Unbooked; conversion is booked ÷ lead calls. Jobs booked are jobs created in these dates with that campaign; invoiced and paid come from their invoices.${none && none.calls ? ` ${none.calls} calls had no campaign; almost all are typed Not a lead (spam, vendors, existing customers on the main line).` : ""}`}
+      info={`Each call is matched to the campaign ServiceTitan put on it, or else to the campaign whose tracking number was dialed. Lead calls are calls typed Booked or Unbooked; conversion is booked ÷ lead calls. Jobs created are jobs made in these dates with that campaign; invoiced and paid come from their invoices.${none && none.calls ? ` ${none.calls} calls had no campaign; almost all are typed Not a lead (spam, vendors, existing customers on the main line).` : ""}`}
     >
       {named.length === 0 ? (
         <p className="text-small text-muted-foreground">No campaign calls or jobs in this period.</p>
@@ -72,7 +72,7 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
               <ChartLegend
                 items={[
                   { label: "Calls", color: CALLS },
-                  { label: "Jobs booked", color: JOBS },
+                  { label: "Jobs created", color: JOBS },
                 ]}
               />
             </div>
@@ -118,7 +118,7 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
                     {r.leadCalls ? `${fmtPct(r.conversion)} of lead calls booked` : "No lead calls"} · {fmtUsd(r.invoiced)} invoiced
                   </p>
                 </div>
-                <div className="space-y-1" title={`${r.name}: ${r.calls} calls, ${r.jobs} jobs booked`}>
+                <div className="space-y-1" title={`${r.name}: ${r.calls} calls, ${r.jobs} jobs created`}>
                   <PairBar value={r.calls} max={max} color={CALLS} label="calls" />
                   <PairBar value={r.jobs} max={max} color={JOBS} label="jobs" />
                 </div>

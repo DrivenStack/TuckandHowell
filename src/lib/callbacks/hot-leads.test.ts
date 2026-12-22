@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Job } from "@/lib/stats/types";
 import { nyTime } from "@/lib/time";
 import { buildHotLeads, HOT_LEAD_MS, summarizeHotLeads } from "./hot-leads";
+import { addTry, type TryOutcome } from "./lead-touches";
 import type { LiveCall } from "./live";
 
 const T0 = nyTime(2026, 12, 1, 10, 0);
@@ -102,6 +103,27 @@ describe("hot leads", () => {
       [job({ customerId: 1, createdAt: T0 + MIN })],
       T0 + 7 * DAY - 10 * 60 * MIN,
     );
-    expect(summarizeHotLeads(rows)).toEqual({ total: 3, hot: 1, booked: 1, lost: 1, notCalled: 1 });
+    expect(summarizeHotLeads(rows)).toEqual({ total: 3, hot: 1, booked: 1, lost: 1, done: 0, notCalled: 1 });
+  });
+
+  it("is Done after 3 tries, or sooner when the customer declines; Booked still wins", () => {
+    const tried = (outcomes: TryOutcome[]) => outcomes.reduce<string | null>((m, o, i) => addTry(m, { n: i + 1, undo: false, outcome: o, note: "", at: T0 + (i + 1) * MIN, by: "lindsey" }), "Wants a quote");
+    const r = leads(
+      [
+        call({ memo: tried(["No answer", "No answer"]) }),
+        call({ from: "8645550202", memo: tried(["No answer", "No answer", "No answer"]) }),
+        call({ from: "8645550303", memo: tried(["Declined"]) }),
+        call({ from: "8645550404", customerId: 4, memo: tried(["Declined"]) }),
+      ],
+      [job({ customerId: 4, createdAt: T0 + 5 * MIN })],
+    );
+    const by = new Map(r.map((x) => [x.phone, x]));
+    expect(by.get("(864) 555-0101")).toMatchObject({ status: "Hot", memo: "Wants a quote" });
+    expect(by.get("(864) 555-0101")?.tries).toHaveLength(2);
+    expect(by.get("(864) 555-0202")?.status).toBe("Done");
+    expect(by.get("(864) 555-0303")?.status).toBe("Done");
+    expect(by.get("(864) 555-0404")?.status).toBe("Booked");
+    // A lead with a try ticked has been called, even if the call is not in ServiceTitan
+    expect(summarizeHotLeads(r)).toMatchObject({ hot: 1, done: 2, booked: 1, notCalled: 0 });
   });
 });

@@ -13,6 +13,15 @@ export interface Job {
   createdAt: number;
 }
 
+/** A job cancellation in ServiceTitan: which job, the reason picked, and the note typed */
+export interface CancelLog {
+  id: number;
+  jobId: number;
+  reasonId: number | null;
+  memo: string | null;
+  at: number;
+}
+
 export interface Invoice {
   id: number;
   jobId: number;
@@ -108,6 +117,8 @@ export interface StatsData {
   syncedAt: number;
   totals: {
     inboundCalls: number;
+    /** Inbound calls the CSR typed Booked in ServiceTitan (the number Lace reports as booked) */
+    bookedCalls: number;
     leads: number;
     jobsBooked: number;
     invoiced: number;

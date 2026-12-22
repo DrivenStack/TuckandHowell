@@ -1,18 +1,21 @@
 /**
- * Jobs, invoices and campaigns from ServiceTitan, for the Stats page. Server only.
+ * Jobs, invoices, job cancellations and campaigns from ServiceTitan, for the Stats and Scorecard
+ * pages. Server only.
  *
- * Jobs and invoices come from ServiceTitan's export APIs: loaded once from the start of the
+ * Jobs, invoices and cancel logs come from ServiceTitan's export APIs: loaded once from the start of the
  * date range, then continued from the export's own bookmark, so each sync only gets what was
- * added or changed since. Campaigns change rarely and are reloaded every few hours.
+ * added or changed since. Campaigns and cancel reasons change rarely and are reloaded every few hours.
  * All reads only; nothing is written to ServiceTitan.
  */
 import { phoneKey } from "@/lib/callbacks/live";
-import type { Campaign, Invoice, Job } from "@/lib/stats/types";
+import type { Campaign, CancelLog, Invoice, Job } from "@/lib/stats/types";
 import { stGet, stGetAll } from "./client";
 
 const JOBS_EXPORT = "jpm/v2/tenant/{tenant}/export/jobs";
 const INVOICES_EXPORT = "accounting/v2/tenant/{tenant}/export/invoices";
 const CAMPAIGNS = "marketing/v2/tenant/{tenant}/campaigns";
+const CANCEL_LOGS_EXPORT = "jpm/v2/tenant/{tenant}/export/job-canceled-logs";
+const CANCEL_REASONS = "jpm/v2/tenant/{tenant}/job-cancel-reasons";
 
 /** Jobs and invoices sync at most this often */
 const EXPORT_GAP_MS = 60_000;
@@ -121,6 +124,20 @@ const invoices = exportStore<RawInvoice, Invoice>("invoices", INVOICES_EXPORT, (
     : { id: i.id, jobId: i.job.id, total: money(i.total), balance: money(i.balance), date: Date.parse(i.invoiceDate ?? i.createdOn) },
 );
 
+interface RawCancelLog {
+  id: number;
+  jobId: number;
+  reasonId: number | null;
+  memo: string | null;
+  createdOn: string;
+  active?: boolean;
+}
+
+/** Why each canceled job was canceled, as picked in ServiceTitan */
+const cancelLogs = exportStore<RawCancelLog, CancelLog>("cancelLogs", CANCEL_LOGS_EXPORT, (l) =>
+  l.active === false ? null : { id: l.id, jobId: l.jobId, reasonId: l.reasonId ?? null, memo: l.memo?.trim() || null, at: Date.parse(l.createdOn) },
+);
+
 interface RawCampaign {
   id: number;
   name: string;
@@ -130,13 +147,20 @@ interface RawCampaign {
 
 interface Lists {
   campaigns: Campaign[];
+  /** Cancel reason id -> name */
+  cancelReasons: Record<number, string>;
   loadedAt: number;
 }
 
 const gl = globalThis as unknown as { __stLists?: Lists; __stListsPending?: Promise<Lists> | null };
 
 async function loadLists(): Promise<Lists> {
-  const camps = await stGetAll<RawCampaign>(CAMPAIGNS, {});
+  const [camps, reasons] = await Promise.all([stGetAll<RawCampaign>(CAMPAIGNS, {}), stGetAll<{ id: number; name: string | null }>(CANCEL_REASONS, {}).catch((e: unknown) => {
+      // Only the Scorecard needs these: never let them break the Stats page
+      console.warn("ServiceTitan cancel reasons could not be loaded:", e instanceof Error ? e.message : e);
+      return [];
+    }),
+  ]);
   return {
     campaigns: camps.map((c) => ({
       id: c.id,
@@ -144,12 +168,15 @@ async function loadLists(): Promise<Lists> {
       category: c.category?.name?.trim() || null,
       numbers: (c.campaignPhoneNumbers ?? []).map(phoneKey).filter(Boolean),
     })),
+    // Old reasons are renamed "...deactivated" in ServiceTitan; the jobs canceled with them keep the plain name
+    cancelReasons: Object.fromEntries(reasons.map((r) => [r.id, (r.name ?? "").replace(/\s*deactivated\s*$/i, "").trim() || "Unnamed reason"])),
     loadedAt: Date.now(),
   };
 }
 
 async function lists(): Promise<Lists> {
-  if (gl.__stLists && Date.now() - gl.__stLists.loadedAt < LIST_TTL_MS) return gl.__stLists;
+  // (a copy made before cancel reasons were added is reloaded)
+  if (gl.__stLists?.cancelReasons && Date.now() - gl.__stLists.loadedAt < LIST_TTL_MS) return gl.__stLists;
   gl.__stListsPending ??= loadLists().finally(() => {
     gl.__stListsPending = null;
   });
@@ -179,4 +206,16 @@ export async function syncBusiness(from: number): Promise<BusinessData> {
 export async function syncJobs(from: number): Promise<Job[]> {
   await jobs.sync(from);
   return jobs.values();
+}
+
+export interface CancellationData {
+  jobs: Job[];
+  logs: CancelLog[];
+  reasons: Record<number, string>;
+}
+
+/** Jobs and cancel logs changed since `from` (and everything after), plus cancel reason names */
+export async function syncCancellations(from: number): Promise<CancellationData> {
+  const [l] = await Promise.all([lists(), jobs.sync(from), cancelLogs.sync(from)]);
+  return { jobs: jobs.values(), logs: cancelLogs.values(), reasons: l.cancelReasons ?? {} };
 }

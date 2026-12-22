@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from "next/navigation";
 import type { HotLeadRow } from "@/lib/callbacks/hot-leads";
 import type { CallbackRow } from "@/lib/callbacks/live";
+import type { Scorecard } from "@/lib/stats/scorecard";
 import type { StatsData } from "@/lib/stats/types";
 import { rangeFromPreset, type Range, type RangePreset } from "@/lib/range";
 import { useLiveStore } from "@/store/live";
@@ -213,11 +214,15 @@ export interface LiveHotLeads {
   status: "loading" | "ready" | "error";
   rows: HotLeadRow[];
   error: string | null;
+  /** Ask again now (after saving a follow-up try) */
+  reload: () => Promise<void>;
 }
 
 /** Hot leads for a date range, refreshed every 30 seconds while the tab is visible */
 export function useLiveHotLeads(range: Range | null): LiveHotLeads {
-  const [state, setState] = useState<LiveHotLeads & { key: string }>({ status: "loading", rows: [], error: null, key: "" });
+  const [state, setState] = useState<Omit<LiveHotLeads, "reload"> & { key: string }>({ status: "loading", rows: [], error: null, key: "" });
+  const loadNow = useRef<(() => Promise<void>) | null>(null);
+  const reload = useCallback(async () => loadNow.current?.(), []);
   const report = useLiveStore((s) => s.report);
   const router = useRouter();
   const now = useNow();
@@ -229,8 +234,10 @@ export function useLiveHotLeads(range: Range | null): LiveHotLeads {
     const [from, to] = key.split(":");
     let alive = true;
     let timer: number | undefined;
+    let latest = 0;
     const load = async () => {
       window.clearTimeout(timer);
+      const turn = ++latest;
       try {
         const res = await fetch(`/api/hot-leads?from=${from}${to === "now" ? "" : `&to=${to}`}`, { cache: "no-store" });
         if (res.status === 401) {
@@ -238,16 +245,81 @@ export function useLiveHotLeads(range: Range | null): LiveHotLeads {
           return;
         }
         const body = (await res.json()) as { rows?: HotLeadRow[]; syncedAt?: number; error?: string };
-        if (!alive) return;
+        if (!alive || turn !== latest) return;
         if (!res.ok || !body.rows) throw new Error(body.error ?? `HTTP ${res.status}`);
         setState({ status: "ready", rows: body.rows, error: null, key });
         if (body.syncedAt) report({ syncedAt: body.syncedAt, status: "live" });
       } catch (err) {
-        if (!alive) return;
+        if (!alive || turn !== latest) return;
         const message = err instanceof Error ? err.message : "Could not reach ServiceTitan.";
         setState((cur) => ({ ...cur, status: cur.key === key && cur.status !== "loading" ? "ready" : "error", error: message, key }));
       } finally {
-        if (alive && document.visibilityState === "visible") timer = window.setTimeout(load, HOT_LEADS_POLL_MS);
+        if (alive && turn === latest && document.visibilityState === "visible") timer = window.setTimeout(load, HOT_LEADS_POLL_MS);
+      }
+    };
+    loadNow.current = load;
+    void load();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+      else window.clearTimeout(timer);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      loadNow.current = null;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [key, report, router]);
+
+  if (state.key !== key) return { status: "loading", rows: [], error: null, reload };
+  return { status: state.status, rows: state.rows, error: state.error, reload };
+}
+
+/* ---------------- Live weekly scorecard ---------------- */
+
+/** How often the scorecard asks for new numbers */
+export const SCORECARD_POLL_MS = 60_000;
+
+export interface LiveScorecard {
+  status: "loading" | "ready" | "error";
+  data: Scorecard | null;
+  error: string | null;
+}
+
+/** The scorecard for the week starting `week` (Monday, New York), refreshed every minute while visible */
+export function useLiveScorecard(week: number | null): LiveScorecard {
+  const [state, setState] = useState<LiveScorecard & { key: string }>({ status: "loading", data: null, error: null, key: "" });
+  const report = useLiveStore((s) => s.report);
+  const router = useRouter();
+  const key = week ? String(week) : "";
+
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    let timer: number | undefined;
+    let latest = 0;
+    const load = async () => {
+      window.clearTimeout(timer);
+      const turn = ++latest;
+      try {
+        const res = await fetch(`/api/scorecard?week=${key}`, { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+          return;
+        }
+        const body = (await res.json()) as Scorecard & { error?: string };
+        if (!alive || turn !== latest) return;
+        if (!res.ok || !body.week) throw new Error(body.error ?? `HTTP ${res.status}`);
+        setState({ status: "ready", data: body, error: null, key });
+        report({ syncedAt: body.syncedAt, status: "live" });
+      } catch (err) {
+        if (!alive || turn !== latest) return;
+        const message = err instanceof Error ? err.message : "Could not reach ServiceTitan.";
+        setState((cur) => ({ ...cur, status: cur.key === key && cur.data ? "ready" : "error", error: message, key }));
+        report({ status: "error", error: message });
+      } finally {
+        if (alive && turn === latest && document.visibilityState === "visible") timer = window.setTimeout(load, SCORECARD_POLL_MS);
       }
     };
     void load();
@@ -263,8 +335,8 @@ export function useLiveHotLeads(range: Range | null): LiveHotLeads {
     };
   }, [key, report, router]);
 
-  if (state.key !== key) return { status: "loading", rows: [], error: null };
-  return { status: state.status, rows: state.rows, error: state.error };
+  if (state.key !== key) return { status: "loading", data: null, error: null };
+  return { status: state.status, data: state.data, error: state.error };
 }
 
 /* ---------------- Layout ---------------- */

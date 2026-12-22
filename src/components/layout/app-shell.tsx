@@ -102,7 +102,7 @@ function Header({ pathname }: { pathname: string }) {
       {/* Tabs on phones and tablets: a full-width switch under the header (only when there is more than one tab) */}
       {NAV.length > 1 ? (
         <nav aria-label="Main" className="px-4 pb-3 sm:px-6 lg:hidden">
-          <div className="grid grid-cols-2 gap-1 rounded-[12px] bg-subtle p-1">
+          <div className="grid gap-1 rounded-[12px] bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
             {NAV.map((item) => {
               const active = isActive(pathname, item.href);
               return (

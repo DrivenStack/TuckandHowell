@@ -140,6 +140,7 @@ describe("agents", () => {
     ]);
     expect(s.agents.map((a) => a.name)).toEqual(["Lexa Small"]);
     expect(s.totals.inboundCalls).toBe(3);
+    expect(s.totals.bookedCalls).toBe(2);
   });
 
   it("counts the calls each agent picked up and how many of them were booked, per month", () => {

@@ -8,11 +8,15 @@
  * It stays Hot for 7 days from the call. It turns Booked as soon as that customer has a job
  * created after the call, or that phone number has a Booked call after it. Not booked within
  * 7 days: Lost. A lead booked after it was lost still turns Booked.
+ * Each lead gets up to 3 follow-up tries, ticked on the Hot leads page and saved in the call memo
+ * (lead-touches.ts). After 3 tries, or when the customer declines, it is Done and leaves the Hot list.
+ * Booked still wins over Done.
  * Several Unbooked calls from one number in the range are one lead: the latest call, with the
  * number of times they called.
  */
 import type { Job } from "@/lib/stats/types";
 import { DAY } from "@/lib/time";
+import { readTries, triesFinished, type LeadTry } from "./lead-touches";
 import { callNote, formatPhone, isAiAgent, phoneKey, pickedUpBy, REACHED_MIN_SECONDS, type LiveCall, type PickedUpBy } from "./live";
 
 /** A hot lead turns Lost this long after the call if it is still not booked */
@@ -22,8 +26,9 @@ export const HOT_LEAD_MS = HOT_LEAD_DAYS * DAY;
 /** Call reasons that mean the caller never wanted work from us */
 const NOT_NEW_WORK = /wrong number|(don'?t|do not) provide/i;
 
-export type HotLeadStatus = "Hot" | "Booked" | "Lost";
-export const HOT_LEAD_STATUSES: HotLeadStatus[] = ["Hot", "Booked", "Lost"];
+/** Done: all 3 follow-up tries made, or the customer declined */
+export type HotLeadStatus = "Hot" | "Booked" | "Done" | "Lost";
+export const HOT_LEAD_STATUSES: HotLeadStatus[] = ["Hot", "Booked", "Done", "Lost"];
 
 export interface HotLeadRow {
   id: string;
@@ -56,6 +61,8 @@ export interface HotLeadRow {
   lastFollowUpBy: string | null;
   /** One of our follow-up calls lasted 20 seconds or more */
   reached: boolean;
+  /** Follow-up tries ticked on the Hot leads page (saved in the call memo), oldest first */
+  tries: LeadTry[];
 }
 
 export const isHotLeadCall = (c: LiveCall) =>
@@ -135,6 +142,7 @@ export function buildHotLeads(calls: LiveCall[], jobs: Job[], from: number, to: 
     }
 
     const lostAt = c.at + HOT_LEAD_MS;
+    const tries = readTries(c.memo);
     rows.push({
       id: `hl_${c.id}`,
       callId: c.id,
@@ -149,7 +157,7 @@ export function buildHotLeads(calls: LiveCall[], jobs: Job[], from: number, to: 
       reason: c.reason?.trim() || null,
       memo: callNote({ memo: c.memo, reason: null }),
       campaign: c.campaignName?.trim() || null,
-      status: bookedAt !== null ? "Booked" : now >= lostAt ? "Lost" : "Hot",
+      status: bookedAt !== null ? "Booked" : triesFinished(tries) ? "Done" : now >= lostAt ? "Lost" : "Hot",
       lostAt,
       bookedAt,
       bookedVia,
@@ -157,6 +165,7 @@ export function buildHotLeads(calls: LiveCall[], jobs: Job[], from: number, to: 
       lastFollowUpAt,
       lastFollowUpBy,
       reached,
+      tries,
     });
   }
   return rows.sort((a, b) => b.at - a.at);
@@ -167,12 +176,14 @@ export interface HotLeadSummary {
   hot: number;
   booked: number;
   lost: number;
+  /** Finished: 3 tries made, or the customer declined */
+  done: number;
   /** Hot leads nobody has called yet */
   notCalled: number;
 }
 
-/** Still hot, and we have not called them since */
-export const isNotCalled = (r: HotLeadRow) => r.status === "Hot" && r.followUps === 0;
+/** Still hot, and we have not called them since (no call in ServiceTitan, no try ticked) */
+export const isNotCalled = (r: HotLeadRow) => r.status === "Hot" && r.followUps === 0 && r.tries.length === 0;
 
 export function summarizeHotLeads(rows: HotLeadRow[]): HotLeadSummary {
   const hot = rows.filter((r) => r.status === "Hot");
@@ -181,6 +192,7 @@ export function summarizeHotLeads(rows: HotLeadRow[]): HotLeadSummary {
     hot: hot.length,
     booked: rows.filter((r) => r.status === "Booked").length,
     lost: rows.filter((r) => r.status === "Lost").length,
+    done: rows.filter((r) => r.status === "Done").length,
     notCalled: rows.filter(isNotCalled).length,
   };
 }

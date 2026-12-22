@@ -103,7 +103,7 @@ export function CallbacksView() {
         ) : (
           <>
             <StaleNotice error={hot.error} />
-            <HotLeads rows={hot.rows} rangeLabel={range.label} csvName={`hot-leads-${preset}`} />
+            <HotLeads rows={hot.rows} onSaved={hot.reload} rangeLabel={range.label} csvName={`hot-leads-${preset}`} />
           </>
         )
       ) : live.status === "loading" ? (
