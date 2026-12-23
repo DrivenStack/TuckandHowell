@@ -18,8 +18,8 @@ import { BarRow, MoreDetails, Panel, Tile } from "@/components/stats/parts";
 import { ConnectionError, StaleNotice } from "./callbacks";
 
 const MISSED = "var(--outcome-open)";
-const DECLINED = "var(--outcome-customer)";
-const CANCELED = "var(--outcome-us)";
+const DECLINED = "var(--warm)";
+const CANCELED = "var(--ink)";
 /** Reasons shown before the rest fold into "Other" */
 const TOP_REASONS = 6;
 

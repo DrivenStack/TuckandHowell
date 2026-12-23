@@ -6,22 +6,26 @@ A calm, confident instrument for an owner who trusts numbers. It should read lik
 
 ## Color
 
-Six named values. Each has one job and keeps it on every screen.
+The Tuck & Howell brand: a retro, friendly home services look. Dark navy and warm orange, with soft teal accents on white and pale blue. The logo is `public/logo.png` (in the menu, the phone header and the sign-in page). Tokens live in `src/app/globals.css`.
 
 | Token | Light | Dark | Job |
 |---|---|---|---|
-| `ink` | `#13232E` | `#E6ECEE` | Text, the navigation rail, primary buttons |
-| `ground` | `#F3F5F4` | `#0D171E` | The page itself. Most content sits directly on it |
-| `panel` | `#FFFFFF` | `#14222B` | Raised surfaces: the waiting line, drawers, tables |
-| `cool` | `#2C6E9B` | `#6CA9D6` | Calm, on track, better than last week, links |
-| `warm` | `#D9822B` | `#E39A50` | Needs attention, heating calls, waits of 5 to 15 min |
-| `alarm` | `#B9443C` | `#E2726A` | Urgent only: long waits, worse than last week |
+| `ink` | `#293745` navy | `#E8F4F8` | Text, primary buttons, selected filters |
+| `rail` | `#293745` navy | `#111A22` | The menu on a computer |
+| `ground` | `#E8F4F8` pale blue | `#16202A` | The page itself |
+| `panel` | `#FFFFFF` white | `#1F2C38` | Header, cards, tables, dialogs |
+| `warm` | `#E17636` orange | `#EA8A50` | Brand accent: the stripe on top of the header, the open page marker, hot leads |
+| `teal` | `#90CBC3` | `#90CBC3` | Decorative accent: "Call Center" in the menu, the Super Admin badge. Too light for text on white |
+| `cool` | `#2B7A72` dark teal | `#90CBC3` | Links and focus rings (the readable step of the brand teal) |
+| `alarm` | `#B4382F` | `#E2726A` | Urgent only: open call backs, missed calls |
+
+Primary buttons are navy with white text. Orange stays an accent: white text on `#E17636` is about 3:1, below the 4.5:1 needed for button labels.
 
 Supporting tones derived from those (not new hues):
 
-- `muted` text `#56656F` / `#93A3AC` (4.9:1 and 6.8:1 on their grounds).
-- `line` hairlines `#DCE2E0` / `#243642`.
-- `warm-text` `#9A5712` / `#E9A866`. The raw amber fails contrast as text on white, so text uses this darker step and the bright amber is kept for fills and markers.
+- `muted` text `#5A6B78` / `#9AACB8`.
+- `line` hairlines `#D5E5EB` / `#2C3C4A`.
+- `warm-text` `#A84F1B` / `#F0A46E`. The raw amber fails contrast as text on white, so text uses this darker step and the bright amber is kept for fills and markers.
 - `success` `#2F7D5B` / `#5DB38A`. Used only for "Booked" and "Resolved". Never for decoration.
 - Tints (`cool`, `warm`, `alarm` at 10 to 14% opacity) for status chips and the waiting line bands.
 

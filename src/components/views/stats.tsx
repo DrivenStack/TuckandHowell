@@ -33,7 +33,7 @@ export function StatsView() {
   return (
     <div>
       <PageHeader
-        title="Stats"
+        title="Callcenter Stats"
         description="How the call center is doing, live from ServiceTitan, for the dates you pick."
         actions={
           <DateRangePicker

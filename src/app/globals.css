@@ -3,28 +3,30 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens. See DESIGN.md. */
+/* Design tokens. See DESIGN.md. Tuck & Howell brand: navy #293745, orange #E17636, teal #90CBC3, pale blue #E8F4F8, white. */
 :root {
-  --ink: #13232e;
-  --ground: #f3f5f4;
+  --ink: #293745;
+  --ground: #e8f4f8;
   --panel: #ffffff;
-  --cool: #2c6e9b;
-  --warm: #d9822b;
-  --alarm: #b9443c;
+  --cool: #2b7a72;
+  /* Brand teal: decorative only (too light for text on white); text and links use --cool */
+  --teal: #90cbc3;
+  --warm: #e17636;
+  --alarm: #b4382f;
 
-  --muted-text: #56656f;
-  --line: #dce2e0;
-  --line-strong: #c5cecb;
-  --warm-text: #9a5712;
+  --muted-text: #5a6b78;
+  --line: #d5e5eb;
+  --line-strong: #b7cdd6;
+  --warm-text: #a84f1b;
   --success: #2f7d5b;
   --ai: #8fb4cf;
-  --subtle: #e9edeb;
-  --rail: #13232e;
-  --rail-text: #c9d4d9;
+  --subtle: #e1eff4;
+  --rail: #293745;
+  --rail-text: #c7d5dd;
   --rail-active: #ffffff;
   --on-ink: #ffffff;
 
-  --cool-tint: color-mix(in oklab, var(--cool) 11%, transparent);
+  --cool-tint: color-mix(in oklab, var(--teal) 32%, transparent);
   --warm-tint: color-mix(in oklab, var(--warm) 14%, transparent);
   --alarm-tint: color-mix(in oklab, var(--alarm) 11%, transparent);
   --success-tint: color-mix(in oklab, var(--success) 12%, transparent);
@@ -33,7 +35,7 @@
   --series-csr: #1f67a3;
   --series-ai: #5e9bd0;
   --series-missed: #b8433a;
-  --chart-grid: #e4e9e7;
+  --chart-grid: #e2eef2;
   /* Five-step scale from best (green) to worst (red), for speed and hang-up length */
   --level-1: #2f7d5b;
   --level-2: #6f9a2e;
@@ -55,36 +57,37 @@
   --outcome-open: #b9443c;
   /* Ticked done by hand on Callbacks: neutral on purpose (checked with the set, sits between blue and amber) */
   --outcome-hand: #7d8a86;
-  --chart-axis: #6b7a83;
+  --chart-axis: #66788a;
 
-  --shadow-float: 0 12px 32px -12px rgb(19 35 46 / 0.22), 0 2px 6px -2px rgb(19 35 46 / 0.08);
+  --shadow-float: 0 12px 32px -12px rgb(41 55 69 / 0.24), 0 2px 6px -2px rgb(41 55 69 / 0.1);
   color-scheme: light;
 }
 
 .dark {
-  --ink: #e6ecee;
-  --ground: #0d171e;
-  --panel: #14222b;
-  --cool: #6ca9d6;
-  --warm: #e39a50;
+  --ink: #e8f4f8;
+  --ground: #16202a;
+  --panel: #1f2c38;
+  --cool: #90cbc3;
+  --teal: #90cbc3;
+  --warm: #ea8a50;
   --alarm: #e2726a;
 
-  --muted-text: #93a3ac;
-  --line: #243642;
-  --line-strong: #31485a;
-  --warm-text: #e9a866;
+  --muted-text: #9aacb8;
+  --line: #2c3c4a;
+  --line-strong: #3b4f60;
+  --warm-text: #f0a46e;
   --success: #5db38a;
   --ai: #3e6f92;
-  --subtle: #1a2b36;
-  --rail: #0a1319;
-  --rail-text: #93a3ac;
-  --rail-active: #e6ecee;
-  --on-ink: #0d171e;
+  --subtle: #263644;
+  --rail: #111a22;
+  --rail-text: #9aacb8;
+  --rail-active: #e8f4f8;
+  --on-ink: #16202a;
 
   --series-csr: #5799d2;
   --series-ai: #2a6299;
   --series-missed: #d0625a;
-  --chart-grid: #1e2f3a;
+  --chart-grid: #24333f;
   --level-1: #5db38a;
   --level-2: #9cc15a;
   --level-3: #e0c04e;
@@ -115,6 +118,7 @@
   --color-ground: var(--ground);
   --color-panel: var(--panel);
   --color-cool: var(--cool);
+  --color-teal: var(--teal);
   --color-warm: var(--warm);
   --color-alarm: var(--alarm);
   --color-warm-text: var(--warm-text);

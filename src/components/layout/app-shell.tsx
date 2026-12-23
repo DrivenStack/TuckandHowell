@@ -12,6 +12,7 @@ import { useLiveStore } from "@/store/live";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primitives";
+import { Logo } from "./logo";
 import { HOME, isActive, NAV } from "./nav";
 
 interface Me {
@@ -63,13 +64,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function Wordmark({ className, me }: { className?: string; me?: Me | null }) {
+/** Desktop menu: the logo, and the app's name under it */
+function SidebarBrand() {
   return (
-    <Link href={HOME} className={cn("flex flex-col leading-none outline-none", className)} aria-label="Tuck & Howell Call Center, home">
-      <span className="text-[1.0625rem] font-semibold tracking-[-0.01em] whitespace-nowrap">Tuck &amp; Howell</span>
-      <span className="mt-1 flex items-center gap-1.5 text-caption whitespace-nowrap">
-        <span className="opacity-70">Call Center</span>
-        {/* Phones: the role sits under the name, where there is room */}
+    <Link href={HOME} className="flex flex-col items-center gap-2.5 rounded-[12px] outline-none" aria-label="Tuck & Howell Call Center, home">
+      <Logo className="w-[11.5rem]" sizes="184px" />
+      <span className="text-[0.6875rem] font-semibold tracking-[0.18em] text-teal uppercase">Call Center</span>
+    </Link>
+  );
+}
+
+/** Phones and tablets: a small logo, with the app's name and the role beside it */
+function HeaderBrand({ me }: { me: Me | null }) {
+  return (
+    <Link href={HOME} className="flex min-w-0 items-center gap-2 rounded-[8px] outline-none lg:hidden" aria-label="Tuck & Howell Call Center, home">
+      <Logo className="w-[5.5rem] shrink-0 sm:w-[6.5rem]" sizes="(min-width: 640px) 104px, 88px" />
+      <span className="flex min-w-0 flex-col items-start gap-1 leading-none">
+        <span className="text-[0.625rem] font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase">Call Center</span>
+        {/* The role sits under the name, where there is room */}
         {me ? <RoleBadge me={me} compact /> : null}
       </span>
     </Link>
@@ -99,7 +111,7 @@ function Account({ me }: { me: Me }) {
   const Icon = me.role === "superadmin" ? ShieldCheck : UserRound;
   return (
     <div className="mx-3 mb-6 flex items-center gap-3 rounded-[12px] bg-white/[0.06] px-3 py-2.5" aria-label={`Signed in as ${me.username}, ${me.roleLabel} access`}>
-      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", me.role === "superadmin" ? "bg-[var(--cool)] text-white" : "bg-white/10 text-rail-active")}>
+      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", me.role === "superadmin" ? "bg-teal text-[#293745]" : "bg-white/10 text-rail-active")}>
         <Icon className="size-4" aria-hidden />
       </span>
       <span className="min-w-0 leading-tight">
@@ -116,8 +128,8 @@ function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
   const status = useLiveStore((s) => s.status);
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[15.5rem] flex-col bg-rail text-rail-text lg:flex">
-      <div className={cn("px-6 pt-7 text-rail-active", me ? "pb-5" : "pb-8")}>
-        <Wordmark />
+      <div className={cn("px-6 pt-6", me ? "pb-5" : "pb-8")}>
+        <SidebarBrand />
       </div>
       {me ? <Account me={me} /> : null}
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-3">
@@ -130,11 +142,14 @@ function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex h-10 items-center gap-3 rounded-[10px] px-3 text-small transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--cool)]",
-                    active ? "bg-white/[0.08] font-medium text-rail-active" : "hover:bg-white/[0.04] hover:text-rail-active",
+                    "relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-small transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--teal)]",
+                    // The open page: an orange marker on the left
+                    active
+                      ? "bg-white/[0.09] font-medium text-rail-active before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-full before:bg-warm"
+                      : "hover:bg-white/[0.05] hover:text-rail-active",
                   )}
                 >
-                  <item.icon className={cn("size-[18px]", active ? "opacity-100" : "opacity-70")} aria-hidden />
+                  <item.icon className={cn("size-[18px]", active ? "text-warm" : "opacity-70")} aria-hidden />
                   {item.label}
                 </Link>
               </li>
@@ -155,12 +170,13 @@ function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
 
 /* ---------------- Header ---------------- */
 
+/** White header with the brand orange stripe on top */
 function Header({ me }: { me: Me | null }) {
   const pathname = usePathname();
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-ground/90 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-ground/75">
+    <header className="sticky top-0 z-20 border-t-[3px] border-b border-t-warm border-b-line bg-panel/95 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-panel/85">
       <div className="mx-auto flex h-14 w-full max-w-[1240px] items-center gap-1 px-4 sm:px-6 lg:h-16 lg:px-8">
-        <Wordmark className="text-ink lg:hidden" me={me} />
+        <HeaderBrand me={me} />
         <div className="flex-1" />
         <Freshness />
         <ThemeToggle />
@@ -169,7 +185,7 @@ function Header({ me }: { me: Me | null }) {
       {/* Tabs on phones and tablets: a full-width switch under the header (only when there is more than one tab) */}
       {NAV.length > 1 ? (
         <nav aria-label="Main" className="px-4 pb-3 sm:px-6 lg:hidden">
-          <div className="grid gap-1 rounded-[12px] bg-subtle p-1" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
+          <div className="grid gap-1 rounded-[12px] bg-ground p-1" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
             {NAV.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -182,8 +198,15 @@ function Header({ me }: { me: Me | null }) {
                     active ? "bg-panel text-ink shadow-sm" : "text-muted-foreground hover:text-ink",
                   )}
                 >
-                  <item.icon className={cn("hidden size-4 shrink-0 min-[400px]:block", active && "text-cool")} aria-hidden />
-                  {item.label}
+                  <item.icon className={cn("hidden size-4 shrink-0 min-[400px]:block", active && "text-warm")} aria-hidden />
+                  {item.short ? (
+                    <>
+                      <span className="sm:hidden">{item.short}</span>
+                      <span className="hidden sm:inline">{item.label}</span>
+                    </>
+                  ) : (
+                    item.label
+                  )}
                 </Link>
               );
             })}

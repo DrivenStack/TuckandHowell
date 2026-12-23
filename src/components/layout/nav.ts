@@ -3,6 +3,8 @@ import { ClipboardList, ListChecks, type LucideIcon, PieChart } from "lucide-rea
 export interface NavItem {
   href: string;
   label: string;
+  /** Shorter label for the phone tab bar, where there is less room */
+  short?: string;
   icon: LucideIcon;
 }
 
@@ -10,7 +12,7 @@ export interface NavItem {
 export const SHOW_STATS = true;
 
 export const NAV: NavItem[] = [
-  ...(SHOW_STATS ? [{ href: "/", label: "Stats", icon: PieChart }] : []),
+  ...(SHOW_STATS ? [{ href: "/", label: "Callcenter Stats", short: "Stats", icon: PieChart }] : []),
   { href: "/callbacks", label: "Callbacks", icon: ListChecks },
   { href: "/scorecard", label: "Scorecard", icon: ClipboardList },
 ];
