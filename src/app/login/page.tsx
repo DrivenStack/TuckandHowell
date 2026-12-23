@@ -9,9 +9,8 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-ground px-4 py-10">
       <div className="w-full max-w-[400px]">
-        <div className="mb-8 flex flex-col items-center gap-3">
+        <div className="mb-8 flex justify-center">
           <Logo className="w-[15rem] sm:w-[17rem]" sizes="(min-width: 640px) 272px, 240px" />
-          <p className="text-[0.75rem] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Call Center</p>
         </div>
         <section className="rounded-[var(--radius-panel)] border border-t-[3px] border-line border-t-warm bg-panel p-6 shadow-sm sm:p-8" aria-labelledby="login-title">
           <h1 id="login-title" className="text-section font-semibold">

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound } from "lucide-react";
+import { Check, ChevronDown, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound } from "lucide-react";
 import { logout } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
 import { fmtAgo, fmtTime } from "@/lib/time";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primitives";
 import { Logo } from "./logo";
-import { HOME, isActive, NAV } from "./nav";
+import { HOME, isActive, NAV, NAV_GROUP } from "./nav";
 
 interface Me {
   username: string;
@@ -44,6 +44,9 @@ function useMe(pathname: string): Me | null {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const me = useMe(pathname);
+  // The Call Center group: open unless the person closes it (kept while moving between pages)
+  const [groupOpen, setGroupOpen] = useState(true);
+  const toggleGroup = () => setGroupOpen((o) => !o);
   // The login page stands on its own, without the menu and header
   if (pathname === "/login") return <>{children}</>;
 
@@ -55,8 +58,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <Sidebar pathname={pathname} me={me} />
-      <Header me={me} />
+      <Sidebar pathname={pathname} me={me} open={groupOpen} onToggle={toggleGroup} />
+      <Header me={me} open={groupOpen} onToggle={toggleGroup} />
       <main id="main" className="mx-auto w-full min-w-0 max-w-[1240px] px-4 pt-5 pb-16 sm:px-6 lg:px-8 lg:pt-8">
         {children}
       </main>
@@ -64,27 +67,40 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Desktop menu: the logo, and the app's name under it */
+/** Desktop menu: the logo */
 function SidebarBrand() {
   return (
-    <Link href={HOME} className="flex flex-col items-center gap-2.5 rounded-[12px] outline-none" aria-label="Tuck & Howell Call Center, home">
+    <Link href={HOME} className="flex justify-center rounded-[12px] outline-none" aria-label="Tuck & Howell, home">
       <Logo className="w-[11.5rem]" sizes="184px" />
-      <span className="text-[0.6875rem] font-semibold tracking-[0.18em] text-teal uppercase">Call Center</span>
     </Link>
   );
 }
 
-/** Phones and tablets: a small logo, with the app's name and the role beside it */
+/** Phones and tablets: a small logo, with the role beside it */
 function HeaderBrand({ me }: { me: Me | null }) {
   return (
-    <Link href={HOME} className="flex min-w-0 items-center gap-2 rounded-[8px] outline-none lg:hidden" aria-label="Tuck & Howell Call Center, home">
-      <Logo className="w-[5.5rem] shrink-0 sm:w-[6.5rem]" sizes="(min-width: 640px) 104px, 88px" />
-      <span className="flex min-w-0 flex-col items-start gap-1 leading-none">
-        <span className="text-[0.625rem] font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase">Call Center</span>
-        {/* The role sits under the name, where there is room */}
-        {me ? <RoleBadge me={me} compact /> : null}
-      </span>
-    </Link>
+    <span className="flex shrink-0 items-center gap-2.5 lg:hidden">
+      <Link href={HOME} className="shrink-0 rounded-[8px] outline-none" aria-label="Tuck & Howell, home">
+        <Logo className="w-[5.5rem] sm:w-[6.5rem]" sizes="(min-width: 640px) 104px, 88px" />
+      </Link>
+      {me ? <RoleBadge me={me} compact /> : null}
+    </span>
+  );
+}
+
+interface GroupProps {
+  open: boolean;
+  onToggle: () => void;
+}
+
+/** The "Call Center" heading: a button that shows or hides the tabs under it */
+function GroupButton({ open, onToggle, controls, className }: GroupProps & { controls: string; className: string }) {
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={controls} className={className}>
+      <NAV_GROUP.icon className="size-[18px] shrink-0" aria-hidden />
+      <span className="flex-1 text-left">{NAV_GROUP.label}</span>
+      <ChevronDown className={cn("size-4 shrink-0 transition-transform", !open && "-rotate-90")} aria-hidden />
+    </button>
   );
 }
 
@@ -124,7 +140,7 @@ function Account({ me }: { me: Me }) {
 
 /* ---------------- Sidebar (desktop) ---------------- */
 
-function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
+function Sidebar({ pathname, me, open, onToggle }: { pathname: string; me: Me | null } & GroupProps) {
   const status = useLiveStore((s) => s.status);
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[15.5rem] flex-col bg-rail text-rail-text lg:flex">
@@ -133,7 +149,13 @@ function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
       </div>
       {me ? <Account me={me} /> : null}
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-3">
-        <ul className="space-y-0.5">
+        <GroupButton
+          open={open}
+          onToggle={onToggle}
+          controls="menu-call-center"
+          className="flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-small font-semibold text-rail-active transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--teal)]"
+        />
+        <ul id="menu-call-center" hidden={!open} className="mt-0.5 space-y-0.5 pl-4">
           {NAV.map((item) => {
             const active = isActive(pathname, item.href);
             return (
@@ -171,7 +193,7 @@ function Sidebar({ pathname, me }: { pathname: string; me: Me | null }) {
 /* ---------------- Header ---------------- */
 
 /** White header with the brand orange stripe on top */
-function Header({ me }: { me: Me | null }) {
+function Header({ me, open, onToggle }: { me: Me | null } & GroupProps) {
   const pathname = usePathname();
   return (
     <header className="sticky top-0 z-20 border-t-[3px] border-b border-t-warm border-b-line bg-panel/95 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-panel/85">
@@ -182,10 +204,16 @@ function Header({ me }: { me: Me | null }) {
         <ThemeToggle />
         <SignOut />
       </div>
-      {/* Tabs on phones and tablets: a full-width switch under the header (only when there is more than one tab) */}
+      {/* Phones and tablets: the Call Center heading, with its tabs as a full-width switch under it */}
       {NAV.length > 1 ? (
         <nav aria-label="Main" className="px-4 pb-3 sm:px-6 lg:hidden">
-          <div className="grid gap-1 rounded-[12px] bg-ground p-1" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
+          <GroupButton
+            open={open}
+            onToggle={onToggle}
+            controls="tabs-call-center"
+            className="-mx-1 mb-1.5 flex h-9 w-[calc(100%+0.5rem)] items-center gap-2 rounded-[8px] px-1 text-small font-semibold text-ink outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--cool)]"
+          />
+          <div id="tabs-call-center" hidden={!open} className="grid gap-1 rounded-[12px] bg-ground p-1" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
             {NAV.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -226,7 +254,7 @@ function Freshness() {
     const id = window.setInterval(() => setClock(Date.now()), 15_000);
     return () => window.clearInterval(id);
   }, []);
-  if (!last) return <span className="mr-2 h-4 w-24 animate-pulse rounded bg-subtle" aria-hidden />;
+  if (!last) return <span className="mr-2 h-4 w-10 shrink animate-pulse rounded bg-subtle sm:w-24" aria-hidden />;
   const ref = Math.max(last, clock);
   const ago = fmtAgo(last, ref);
   const fresh = status === "live" && ref - last < 2 * 60_000;

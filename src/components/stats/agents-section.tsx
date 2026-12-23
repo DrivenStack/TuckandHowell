@@ -40,7 +40,6 @@ function AgentItem({ a, months, open, onToggle }: { a: AgentRow; months: StatsDa
     { key: "total", label: "Total", v: a },
   ];
   const lines: { label: string; value: (v: AgentCounts) => string }[] = [
-    { label: "Calls picked up", value: (v) => fmtInt(v.pickedUp) },
     { label: "Wanted work", value: (v) => fmtInt(v.leadCalls) },
     { label: "Booked", value: (v) => fmtInt(v.booked) },
     { label: "Not booked", value: (v) => fmtInt(v.leadCalls - v.booked) },
@@ -97,7 +96,9 @@ function AgentItem({ a, months, open, onToggle }: { a: AgentRow; months: StatsDa
   );
 }
 
-export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[]; months: StatsData["months"]; csvName: string }) {
+export function AgentsSection({ agents: all, months, csvName }: { agents: AgentRow[]; months: StatsData["months"]; csvName: string }) {
+  // Only booking calls count here: people with no callers who wanted work are left out
+  const agents = all.filter((a) => a.leadCalls > 0);
   /** Computer view: the table instead of the bars */
   const [table, setTable] = useState(false);
   /** Phone view: the person whose numbers are open */
@@ -107,7 +108,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
     const la = levelOf(a) !== null;
     const lb = levelOf(b) !== null;
     if (la !== lb) return la ? -1 : 1;
-    return la ? rateOf(b) - rateOf(a) || b.leadCalls - a.leadCalls : b.pickedUp - a.pickedUp;
+    return la ? rateOf(b) - rateOf(a) || b.leadCalls - a.leadCalls : b.leadCalls - a.leadCalls;
   });
   const judged = sorted.filter((a) => levelOf(a) !== null);
   const team = agents.reduce((s, a) => ({ booked: s.booked + a.booked, leadCalls: s.leadCalls + a.leadCalls }), { booked: 0, leadCalls: 0 });
@@ -125,7 +126,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
         <span className="flex flex-col items-end leading-tight">
           <Rating v={v} words={false} />
           <span className="num mt-0.5 text-caption text-muted-foreground">
-            {fmtInt(v.booked)} of {fmtInt(v.leadCalls)} · {fmtInt(v.pickedUp)} calls
+            {fmtInt(v.booked)} of {fmtInt(v.leadCalls)} booked
           </span>
         </span>
       ) : (
@@ -136,21 +137,20 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
   const columns: Col<AgentRow>[] = [
     { id: "name", header: "Agent", mobile: "title", value: (a) => a.name, cell: (a) => <span className="font-medium">{a.name}</span> },
     ...(months.length > 1 ? monthCols : []),
-    { id: "pickedUp", header: "Calls picked up", align: "right", value: (a) => a.pickedUp, cell: (a) => fmtInt(a.pickedUp) },
     { id: "leadCalls", header: "Wanted work", align: "right", value: (a) => a.leadCalls, cell: (a) => fmtInt(a.leadCalls) },
     { id: "booked", header: "Booked", align: "right", value: (a) => a.booked, cell: (a) => fmtInt(a.booked) },
+    { id: "notBooked", header: "Not booked", align: "right", value: (a) => a.leadCalls - a.booked, cell: (a) => fmtInt(a.leadCalls - a.booked) },
     { id: "rate", header: "Booking rate", align: "right", value: (a) => (levelOf(a) ? rateOf(a) : -1), cell: (a) => <Rating v={a} words={false} /> },
   ];
   const csvColumns: Col<AgentRow>[] = [
     { id: "name", header: "Agent", value: (a) => a.name },
     ...months.flatMap((m): Col<AgentRow>[] => [
-      { id: `${m.key}-p`, header: `${m.label} calls picked up`, value: (a) => a.months[m.key]?.pickedUp ?? 0 },
       { id: `${m.key}-l`, header: `${m.label} wanted work`, value: (a) => a.months[m.key]?.leadCalls ?? 0 },
       { id: `${m.key}-b`, header: `${m.label} booked`, value: (a) => a.months[m.key]?.booked ?? 0 },
     ]),
-    { id: "pickedUp", header: "Calls picked up", value: (a) => a.pickedUp },
     { id: "leadCalls", header: "Wanted work (lead calls)", value: (a) => a.leadCalls },
     { id: "booked", header: "Booked", value: (a) => a.booked },
+    { id: "notBooked", header: "Not booked", value: (a) => a.leadCalls - a.booked },
     { id: "rate", header: "Booking rate", value: (a) => (a.leadCalls ? fmtPct(rateOf(a)) : "") },
     { id: "rating", header: "Rating", value: (a) => wordOf(levelOf(a)) },
   ];
@@ -160,7 +160,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
       id="agents"
       title="Team performance"
       question="Of the callers who wanted work, how many did each agent book?"
-      info={`Booking rate = calls booked ÷ calls where the caller wanted work (ServiceTitan lead calls: typed Booked or Unbooked). Other calls an agent picks up (existing jobs, billing, not a lead) do not count against them. Agents with fewer than ${MIN_LEAD_CALLS} such calls are not rated.`}
+      info={`Booking rate = calls booked ÷ calls where the caller wanted work (ServiceTitan lead calls: typed Booked or Unbooked). Only these calls are shown: other calls an agent picks up (existing jobs, billing, not a lead) are left out and do not count against them. Agents with fewer than ${MIN_LEAD_CALLS} such calls are not rated.`}
       actions={
         agents.length ? (
           <Button variant="outline" className="hidden lg:inline-flex" onClick={() => setTable(!table)}>
@@ -171,7 +171,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
       }
     >
       {agents.length === 0 ? (
-        <p className="text-small text-muted-foreground">No calls were picked up in this period.</p>
+        <p className="text-small text-muted-foreground">No callers wanted work in this period.</p>
       ) : (
         <>
           {team.leadCalls ? (
@@ -211,11 +211,11 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
                 <li
                   key={a.name}
                   className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,15rem)] items-center gap-x-4"
-                  title={`${a.name}: booked ${a.booked} of ${a.leadCalls} callers who wanted work. Picked up ${a.pickedUp} calls in all.`}
+                  title={`${a.name}: booked ${a.booked} of ${a.leadCalls} callers who wanted work.`}
                 >
                   <p className="min-w-0">
                     <span className="block truncate text-small font-medium">{a.name}</span>
-                    <span className="num block text-caption text-muted-foreground">{fmtInt(a.pickedUp)} calls picked up</span>
+                    <span className="num block text-caption text-muted-foreground">{fmtInt(a.leadCalls)} {a.leadCalls === 1 ? "caller" : "callers"} wanted work</span>
                   </p>
                   <div className="h-3 min-w-0 overflow-hidden rounded-full bg-subtle" role="img" aria-label={`${a.name}: ${l ? fmtPct(rateOf(a)) : "not rated"}`}>
                     {a.leadCalls ? <div className="h-full rounded-full" style={{ width: `${Math.max(2, rateOf(a) * 100)}%`, background: colorOf(l) }} /> : null}
@@ -223,7 +223,7 @@ export function AgentsSection({ agents, months, csvName }: { agents: AgentRow[];
                   <p className="text-right text-small">
                     <Rating v={a} />
                     <span className="num block text-caption text-muted-foreground">
-                      {a.leadCalls ? `Booked ${fmtInt(a.booked)} of ${fmtInt(a.leadCalls)} who wanted work` : "No callers wanted work"}
+                      {`${fmtInt(a.booked)} booked · ${fmtInt(a.leadCalls - a.booked)} not booked`}
                     </span>
                   </p>
                 </li>

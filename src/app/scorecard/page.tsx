@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ScorecardView } from "@/components/views/scorecard";
 
-export const metadata: Metadata = { title: "Weekly scorecard" };
+export const metadata: Metadata = { title: "Weekly Scorecard" };
 
 export default function Page() {
   // The chosen week is read from the address, so it renders in the browser

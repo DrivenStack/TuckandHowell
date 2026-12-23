@@ -49,7 +49,7 @@ export function ScorecardView() {
   return (
     <div>
       <PageHeader
-        title="Weekly scorecard"
+        title="Weekly Scorecard"
         description="Missed calls, declined calls and cancellations, Monday to Sunday, live from ServiceTitan."
         actions={week && thisWeek && oldest ? <WeekPicker week={week} thisWeek={thisWeek} oldest={oldest} onChange={go} /> : <div className="h-11 w-full animate-pulse rounded-[10px] bg-subtle sm:w-80" />}
       />

@@ -1,4 +1,4 @@
-import { ClipboardList, ListChecks, type LucideIcon, PieChart } from "lucide-react";
+import { ClipboardList, Headset, ListChecks, type LucideIcon, PieChart } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -14,8 +14,11 @@ export const SHOW_STATS = true;
 export const NAV: NavItem[] = [
   ...(SHOW_STATS ? [{ href: "/", label: "Callcenter Stats", short: "Stats", icon: PieChart }] : []),
   { href: "/callbacks", label: "Callbacks", icon: ListChecks },
-  { href: "/scorecard", label: "Scorecard", icon: ClipboardList },
+  { href: "/scorecard", label: "Weekly Scorecard", short: "Scorecard", icon: ClipboardList },
 ];
+
+/** The menu heading the tabs sit under; click it to show or hide them */
+export const NAV_GROUP = { label: "Call Center", icon: Headset };
 
 /** Where the logo and "/" take you */
 export const HOME = NAV[0].href;
