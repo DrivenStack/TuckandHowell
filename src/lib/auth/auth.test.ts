@@ -20,6 +20,11 @@ describe("session tokens", () => {
     expect(readToken(createToken({ u: "lindsey", exp: now + 60_000 }, secret), secret, now)?.u).toBe("lindsey");
   });
 
+  it("keeps the role, and treats sessions without one as Admin", () => {
+    expect(readToken(createToken({ u: "superadmin", r: "superadmin", exp: now + 60_000 }, secret), secret, now)?.r).toBe("superadmin");
+    expect(readToken(createToken({ u: "lindsey", exp: now + 60_000 }, secret), secret, now)?.r).toBe("admin");
+  });
+
   it("refuses expired, tampered or wrongly signed tokens", () => {
     expect(readToken(createToken({ u: "lindsey", exp: now - 1 }, secret), secret, now)).toBeNull();
     const [, sig] = createToken({ u: "lindsey", exp: now + 60_000 }, secret).split(".");

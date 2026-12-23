@@ -41,11 +41,13 @@ npm run build      # production build
 
 ## Sign in
 
-Every page and the API need a signed-in user; anyone else lands on `/login`. For now there is one fixed login, kept in `.env`:
+Every page and the API need a signed-in user; anyone else lands on `/login`. There are two logins, kept in `.env`: **Admin** and **Super Admin**. The role is shown in the app: under the logo in the menu on a computer, and next to "Call Center" at the top on a phone. Both have the same access for now.
 
 ```
-app_login_username=...
+app_login_username=...              # Admin
 app_login_password_hash=scrypt:...   # a hash, never the password itself
+app_superadmin_username=...         # Super Admin (optional)
+app_superadmin_password_hash=scrypt:...
 app_session_secret=...               # signs the session cookie
 ```
 
@@ -54,9 +56,10 @@ To set or change the login (prints the username and password once, writes only t
 ```bash
 node scripts/make-login.mjs <username>              # makes up a strong password
 node scripts/make-login.mjs <username> <password>   # or choose one (10+ characters)
+node scripts/make-login.mjs --super <username>      # the Super Admin login
 ```
 
-Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). **Sign out** is in the header. After 5 wrong passwords from one address, sign-in pauses for 15 minutes. To sign everyone out, change `app_session_secret`. The code is in `src/proxy.ts` and `src/lib/auth/`.
+Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). The role travels in the signed session cookie (`GET /api/me` returns it); sessions from before roles existed count as Admin. **Sign out** is in the header. After 5 wrong passwords from one address, sign-in pauses for 15 minutes. To sign everyone out, change `app_session_secret`. The code is in `src/proxy.ts` and `src/lib/auth/`.
 
 ## How live updates work
 

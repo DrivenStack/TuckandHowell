@@ -1,7 +1,8 @@
 /**
  * Set the app's login in .env.
  *
- *   node scripts/make-login.mjs <username> [password]
+ *   node scripts/make-login.mjs <username> [password]            the Admin login
+ *   node scripts/make-login.mjs --super <username> [password]    the Super Admin login
  *
  * With no password, a strong one is made up. The password is printed once and never stored:
  * .env gets only its scrypt hash (same format as src/lib/auth/crypto.ts). A session secret is
@@ -11,9 +12,12 @@
 import { randomBytes, randomInt, scryptSync } from "node:crypto";
 import fs from "node:fs";
 
-const [username, given] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const isSuper = args[0] === "--super";
+const [username, given] = isSuper ? args.slice(1) : args;
+const key = isSuper ? "app_superadmin" : "app_login";
 if (!username) {
-  console.error("Usage: node scripts/make-login.mjs <username> [password]");
+  console.error("Usage: node scripts/make-login.mjs [--super] <username> [password]");
   process.exit(1);
 }
 
@@ -29,8 +33,8 @@ if (password.length < 10) {
 const salt = randomBytes(16);
 const hash = scryptSync(password.normalize("NFKC"), salt, 64);
 const values = {
-  app_login_username: username.trim().toLowerCase(),
-  app_login_password_hash: `scrypt:${salt.toString("base64url")}:${hash.toString("base64url")}`,
+  [`${key}_username`]: username.trim().toLowerCase(),
+  [`${key}_password_hash`]: `scrypt:${salt.toString("base64url")}:${hash.toString("base64url")}`,
 };
 
 const file = ".env";
@@ -44,6 +48,6 @@ for (const [k, v] of Object.entries(values)) {
 }
 fs.writeFileSync(file, env);
 
-console.log(`Login saved in ${file}. Restart the app to use it.`);
-console.log(`  Username: ${values.app_login_username}`);
+console.log(`${isSuper ? "Super Admin" : "Admin"} login saved in ${file}. Restart the app to use it.`);
+console.log(`  Username: ${values[`${key}_username`]}`);
 console.log(`  Password: ${password}`);

@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { authConfig, safeNext, SESSION_COOKIE, SESSION_MAX_AGE_S } from "./config";
+import { accounts, authConfig, safeNext, SESSION_COOKIE, SESSION_MAX_AGE_S } from "./config";
 import { createToken, safeEqual, verifyPassword } from "./crypto";
 
 export interface LoginState {
@@ -23,7 +23,8 @@ export async function login(_prev: LoginState | undefined, form: FormData): Prom
   if (!username || !password) return { error: "Enter your username and password.", username };
 
   const cfg = authConfig();
-  if (!cfg.username || !cfg.passwordHash || !cfg.secret) {
+  const logins = accounts();
+  if (!logins.length || !cfg.secret) {
     console.error("[auth] Login is not set up: app_login_username, app_login_password_hash and app_session_secret are needed in .env");
     return { error: "Sign-in is not set up on the server yet.", username };
   }
@@ -37,16 +38,20 @@ export async function login(_prev: LoginState | undefined, form: FormData): Prom
     return { error: `Too many wrong tries. Try again in ${mins} min.`, username };
   }
 
-  // Always check the password, even for an unknown username, so timing gives nothing away
-  const passwordOk = verifyPassword(password, cfg.passwordHash);
-  if (!(safeEqual(username, cfg.username) && passwordOk)) {
+  // Check the password against every login, even for an unknown username, so timing gives nothing away
+  let account: (typeof logins)[number] | null = null;
+  for (const a of logins) {
+    const passwordOk = verifyPassword(password, a.passwordHash);
+    if (safeEqual(username, a.username) && passwordOk) account = a;
+  }
+  if (!account) {
     const fresh = !f || now - f.first >= WINDOW_MS;
     fails.set(ip, { count: fresh ? 1 : f.count + 1, first: fresh ? now : f.first });
     return { error: "That username or password is not right.", username };
   }
 
   fails.delete(ip);
-  (await cookies()).set(SESSION_COOKIE, createToken({ u: cfg.username, exp: now + SESSION_MAX_AGE_S * 1000 }, cfg.secret), {
+  (await cookies()).set(SESSION_COOKIE, createToken({ u: account.username, r: account.role, exp: now + SESSION_MAX_AGE_S * 1000 }, cfg.secret), {
     httpOnly: true,
     // HTTPS only once the site is served over HTTPS (local testing runs on plain http)
     secure: (h.get("x-forwarded-proto") ?? "").split(",")[0].trim() === "https",
