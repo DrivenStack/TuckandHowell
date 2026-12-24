@@ -6,6 +6,7 @@ import { fmtInt, fmtPct, fmtUsd, ratio } from "@/lib/format";
 import { fmt, fmtTime } from "@/lib/time";
 import type { LeadOutcome, LeadRow, StatsData } from "@/lib/stats/types";
 import { DataTable, type Col } from "@/components/common/data-table";
+import { Proof } from "@/components/proof/proof";
 import { BarRow, MoreDetails, OUTCOME, Panel, Swatch, Tile } from "./parts";
 
 const OUTCOME_COLOR: Record<LeadOutcome, string> = {
@@ -22,10 +23,10 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
   const [show, setShow] = useState<Show>("job");
   const rows = leads.filter((l) => (show === "job" ? l.job : show === "invoiced" ? l.invoiced > 0 : true));
   const steps = [
-    { label: "Leads", n: funnel.leads, detail: "Callers who wanted work, or needed a call back" },
-    { label: "Talked to us", n: funnel.reached, detail: "We spoke with them" },
-    { label: "Job booked", n: funnel.jobs, detail: "A job was booked for them" },
-    { label: "Invoiced", n: funnel.invoicedJobs, detail: "The job has been invoiced" },
+    { k: "funnel:leads", label: "Leads", n: funnel.leads, detail: "Callers who wanted work, or needed a call back" },
+    { k: "funnel:reached", label: "Talked to us", n: funnel.reached, detail: "We spoke with them" },
+    { k: "funnel:jobs", label: "Job booked", n: funnel.jobs, detail: "A job was booked for them" },
+    { k: "funnel:invoiced", label: "Invoiced", n: funnel.invoicedJobs, detail: "The job has been invoiced" },
   ];
 
   const columns: Col<LeadRow>[] = [
@@ -127,10 +128,11 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
               key={s.label}
               label={<span className="font-medium">{s.label}</span>}
               value={
-                <>
+                <span className="inline-flex items-center">
                   {fmtInt(s.n)}
                   {i > 0 ? <span className="ml-1.5 font-normal text-muted-foreground">{fmtPct(ratio(s.n, funnel.leads))}</span> : null}
-                </>
+                  <Proof k={s.k} label={s.label} shown={fmtInt(s.n)} />
+                </span>
               }
               share={ratio(s.n, funnel.leads)}
               color="var(--series-csr)"
@@ -139,8 +141,20 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
           ))}
         </ul>
         <div className="grid grid-cols-2 content-start overflow-hidden rounded-[12px] border border-line lg:grid-cols-1">
-          <Tile label="Invoiced from these leads" value={fmtUsd(funnel.invoiced)} sub={`${fmtInt(funnel.invoicedJobs)} invoiced jobs`} className="border-b border-line" />
-          <Tile label="Paid so far" value={fmtUsd(funnel.paid)} sub={`${fmtUsd(Math.max(0, funnel.invoiced - funnel.paid))} still owed`} className="border-b border-line" />
+          <Tile
+            label="Invoiced from these leads"
+            value={fmtUsd(funnel.invoiced)}
+            sub={`${fmtInt(funnel.invoicedJobs)} invoiced jobs`}
+            className="border-b border-line"
+            proof={<Proof k="funnel:money" label="Invoiced from these leads" shown={fmtUsd(funnel.invoiced)} />}
+          />
+          <Tile
+            label="Paid so far"
+            value={fmtUsd(funnel.paid)}
+            sub={`${fmtUsd(Math.max(0, funnel.invoiced - funnel.paid))} still owed`}
+            className="border-b border-line"
+            proof={<Proof k="funnel:paid" label="Paid from these leads" shown={fmtUsd(funnel.paid)} />}
+          />
           <Tile
             label="Average per booked lead"
             value={fmtUsd(ratio(funnel.invoiced, funnel.jobs))}

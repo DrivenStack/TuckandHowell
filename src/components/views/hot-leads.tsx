@@ -18,6 +18,8 @@ import { useNow } from "@/components/app/hooks";
 import { DataTable, type Col } from "@/components/common/data-table";
 import { EmptyState, SourceNote } from "@/components/common/page";
 import { Input } from "@/components/ui/input";
+import { useIsSuperAdmin } from "@/store/me";
+import { Proof } from "@/components/proof/proof";
 import { NoteCell } from "./note-cell";
 import { TryDialog } from "./try-dialog";
 
@@ -35,6 +37,7 @@ export function HotLeads({ rows: all, onSaved, rangeLabel, csvName }: { rows: Ho
   const pick: Pick = (row, n, undo) => setAsking({ row, n, undo });
   const [query, setQuery] = useState("");
   const now = useNow();
+  const superAdmin = useIsSuperAdmin();
   const s = summarizeHotLeads(all);
 
   const q = query.trim().toLowerCase();
@@ -64,6 +67,8 @@ export function HotLeads({ rows: all, onSaved, rangeLabel, csvName }: { rows: Ho
         <span className="num flex flex-col leading-tight" title={fmt(r.at, "EEEE, MMMM d, yyyy")}>
           <span className="font-medium whitespace-nowrap">{fmt(r.at, "MMM d")}</span>
           <span className="mt-0.5 text-caption whitespace-nowrap text-muted-foreground">{fmtTime(r.at)}</span>
+          {/* Super Admin: the ServiceTitan Call ID, to look the call up */}
+          {superAdmin ? <span className="mt-0.5 text-caption whitespace-nowrap text-cool" title="ServiceTitan Call ID">ID {r.callId}</span> : null}
         </span>
       ),
     },
@@ -79,6 +84,7 @@ export function HotLeads({ rows: all, onSaved, rangeLabel, csvName }: { rows: Ho
   ];
 
   const csvColumns: Col<HotLeadRow>[] = [
+    ...(superAdmin ? [{ id: "callId", header: "ServiceTitan Call ID", value: (r: HotLeadRow) => r.callId }] : []),
     { id: "date", header: "Call date", value: (r) => fmt(r.at, "yyyy-MM-dd") },
     { id: "time", header: "Time", value: (r) => fmtTime(r.at) },
     { id: "status", header: "Status", value: (r) => r.status },
@@ -113,18 +119,21 @@ export function HotLeads({ rows: all, onSaved, rangeLabel, csvName }: { rows: Ho
     <>
       <section aria-label="Hot lead summary" className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-5">
         {[
-          { label: "Hot leads", value: fmtInt(s.hot), sub: `Not booked yet, under ${HOT_LEAD_DAYS} days old`, tone: s.hot ? "text-warm-text" : undefined },
-          { label: "Not called back", value: fmtInt(s.notCalled), sub: "Hot leads with no follow-up call from us", tone: s.notCalled ? "text-alarm" : undefined },
-          { label: "Booked", value: fmtInt(s.booked), sub: (
+          { k: "hot:hot", label: "Hot leads", value: fmtInt(s.hot), sub: `Not booked yet, under ${HOT_LEAD_DAYS} days old`, tone: s.hot ? "text-warm-text" : undefined },
+          { k: "hot:notCalled", label: "Not called back", value: fmtInt(s.notCalled), sub: "Hot leads with no follow-up call from us", tone: s.notCalled ? "text-alarm" : undefined },
+          { k: "hot:booked", label: "Booked", value: fmtInt(s.booked), sub: (
               <>
                 {fmtPct(ratio(s.booked, s.total))} of {fmtInt(s.total)} leads<span className="hidden lg:inline"> · {rangeLabel}</span>
               </>
             ), tone: undefined },
-          { label: "Done", value: fmtInt(s.done), sub: `${MAX_TRIES} tries made, or they declined`, tone: undefined },
-          { label: "Lost", value: fmtInt(s.lost), sub: `Not booked within ${HOT_LEAD_DAYS} days`, tone: undefined },
+          { k: "hot:done", label: "Done", value: fmtInt(s.done), sub: `${MAX_TRIES} tries made, or they declined`, tone: undefined },
+          { k: "hot:lost", label: "Lost", value: fmtInt(s.lost), sub: `Not booked within ${HOT_LEAD_DAYS} days`, tone: undefined },
         ].map((c, i) => (
           <div key={c.label} className={cn("bg-panel p-5 sm:p-6", i === 4 && "col-span-2 lg:col-span-1")}>
-            <p className="text-small text-muted-foreground">{c.label}</p>
+            <p className="flex items-center gap-1 text-small text-muted-foreground">
+              {c.label}
+              <Proof k={c.k} label={`Hot leads: ${c.label}`} shown={c.value} />
+            </p>
             <p className={cn("num mt-2 text-[2.25rem] leading-none font-semibold tracking-[-0.03em]", c.tone)}>{c.value}</p>
             <p className="mt-2 text-caption text-muted-foreground">{c.sub}</p>
           </div>

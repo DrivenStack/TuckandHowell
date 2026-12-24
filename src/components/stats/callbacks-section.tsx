@@ -6,6 +6,7 @@ import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtElapsed, fmtInt, fmtPct, ratio } from "@/lib/format";
 import type { Bucket, StatsData, TrendPoint } from "@/lib/stats/types";
 import { axisProps, ChartBox, cursorFill, gridProps, makeTooltip } from "@/components/charts/kit";
+import { Proof } from "@/components/proof/proof";
 import { BarRow, LEVEL_COLOR, MoreDetails, OUTCOME, Panel } from "./parts";
 
 /** Only open call backs are counted here; finished ones are on the Callbacks page under Done */
@@ -25,6 +26,7 @@ export function CallbacksSection({ data }: { data: StatsData }) {
         <p className="flex items-center gap-3">
           <span className={`num text-[2.25rem] leading-none font-semibold tracking-[-0.03em] ${open ? "text-alarm" : ""}`}>{fmtInt(open)}</span>
           <span className="text-small font-medium">{open ? `${open === 1 ? "caller" : "callers"} waiting for a call` : "Everyone has been called back"}</span>
+          <Proof k="cb:open" label="Open call backs" shown={fmtInt(open)} />
         </p>
         {open ? (
           <Link href="/callbacks" className="inline-flex h-11 items-center gap-1.5 rounded-[10px] border border-line-strong bg-panel px-4 text-small font-medium hover:bg-subtle sm:h-10">
@@ -35,14 +37,15 @@ export function CallbacksSection({ data }: { data: StatsData }) {
       </div>
       {usSpeed.medianMs !== null ? (
         <p className="mt-4 text-small text-muted-foreground">
-          When we call back, it usually takes <strong className="num font-semibold text-ink">{fmtElapsed(usSpeed.medianMs)}</strong>.
+          When we call back, it usually takes <strong className="num font-semibold text-ink">{fmtElapsed(usSpeed.medianMs)}</strong>.{" "}
+          <Proof k="us-median" label="Usual wait for our call back" shown={fmtElapsed(usSpeed.medianMs)} />
         </p>
       ) : null}
       {anySpeed || open ? (
         <MoreDetails label="how fast we call back">
           <div className="grid gap-6 md:grid-cols-2">
-            <Speed title="How long callers waited for our call" buckets={usSpeed.buckets} />
-            <Speed title="How long until they called us again" buckets={customerSpeed.buckets} />
+            <Speed title="How long callers waited for our call" buckets={usSpeed.buckets} proofKey="us-speed" />
+            <Speed title="How long until they called us again" buckets={customerSpeed.buckets} proofKey="customer-speed" />
           </div>
           {open ? <Trend points={trend.points} unit={trend.unit} /> : null}
         </MoreDetails>
@@ -52,7 +55,7 @@ export function CallbacksSection({ data }: { data: StatsData }) {
 }
 
 /** Shares, not counts, so the only call back count on the page is the open one */
-function Speed({ title, buckets }: { title: string; buckets: Bucket[] }) {
+function Speed({ title, buckets, proofKey }: { title: string; buckets: Bucket[]; proofKey: string }) {
   const total = buckets.reduce((s, b) => s + b.count, 0);
   return (
     <div className="min-w-0">
@@ -60,7 +63,18 @@ function Speed({ title, buckets }: { title: string; buckets: Bucket[] }) {
       {total ? (
         <ul className="space-y-2.5">
           {buckets.map((b) => (
-            <BarRow key={b.id} label={b.label} value={fmtPct(ratio(b.count, total))} share={b.count / total} color={LEVEL_COLOR[b.level]} />
+            <BarRow
+              key={b.id}
+              label={b.label}
+              value={
+                <span className="inline-flex items-center gap-0.5">
+                  {fmtPct(ratio(b.count, total))}
+                  <Proof k={`${proofKey}:${b.id}`} label={`${title}: ${b.label}`} shown={fmtPct(ratio(b.count, total))} />
+                </span>
+              }
+              share={b.count / total}
+              color={LEVEL_COLOR[b.level]}
+            />
           ))}
         </ul>
       ) : (

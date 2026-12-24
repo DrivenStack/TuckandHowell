@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { HOT_LEAD_DAYS, type HotLeadSummary } from "@/lib/callbacks/hot-leads";
 import { fmtInt, fmtPct, ratio } from "@/lib/format";
+import { Proof } from "@/components/proof/proof";
 import { Panel, Swatch } from "./parts";
 
 /** Booked, still hot, done, lost: the call back outcome colors (blue, amber, gray for finished by hand, red) */
@@ -33,12 +34,15 @@ export function HotLeadsSection({ data: s }: { data: HotLeadSummary }) {
       ) : (
         <>
           <p className="mb-4 text-body">
-            <strong className="num font-semibold">{fmtInt(s.total)}</strong> callers did not book. We won back <strong className="num font-semibold">{fmtInt(s.booked)}</strong> (
-            {fmtPct(ratio(s.booked, s.total))}).
+            <strong className="num font-semibold">{fmtInt(s.total)}</strong>
+            <Proof k="hot:total" label="Hot leads" shown={fmtInt(s.total)} /> callers did not book. We won back <strong className="num font-semibold">{fmtInt(s.booked)}</strong> (
+            {fmtPct(ratio(s.booked, s.total))})
+            <Proof k="hot:booked" label="Hot leads won back" shown={fmtPct(ratio(s.booked, s.total))} />.
             {s.notCalled ? (
               <>
                 {" "}
-                <strong className="num font-semibold text-alarm">{fmtInt(s.notCalled)}</strong> {s.notCalled === 1 ? "has" : "have"} not been called yet.
+                <strong className="num font-semibold text-alarm">{fmtInt(s.notCalled)}</strong>
+                <Proof k="hot:notCalled" label="Hot leads not called back" shown={fmtInt(s.notCalled)} /> {s.notCalled === 1 ? "has" : "have"} not been called yet.
               </>
             ) : null}
           </p>
@@ -54,6 +58,7 @@ export function HotLeadsSection({ data: s }: { data: HotLeadSummary }) {
                 <span className="text-muted-foreground">{p.label}</span>
                 <span className="num font-semibold">{fmtInt(s[p.k])}</span>
                 <span className="num text-muted-foreground">({fmtPct(ratio(s[p.k], s.total))})</span>
+                <Proof k={`hot:${p.k}`} label={`Hot leads: ${p.label}`} shown={fmtInt(s[p.k])} />
               </li>
             ))}
           </ul>

@@ -41,7 +41,7 @@ npm run build      # production build
 
 ## Sign in
 
-Every page and the API need a signed-in user; anyone else lands on `/login`. There are two logins, kept in `.env`: **Admin** and **Super Admin**. The role is shown in the app: under the logo in the menu on a computer, and next to "Call Center" at the top on a phone. Both have the same access for now.
+Every page and the API need a signed-in user; anyone else lands on `/login`. There are two logins, kept in `.env`: **Admin** and **Super Admin**. The role is shown in the app: under the logo in the menu on a computer, and next to the logo at the top on a phone. The Super Admin also gets proof for every number (below).
 
 ```
 app_login_username=...              # Admin
@@ -60,6 +60,17 @@ node scripts/make-login.mjs --super <username>      # the Super Admin login
 ```
 
 Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). The role travels in the signed session cookie (`GET /api/me` returns it); sessions from before roles existed count as Admin. **Sign out** is in the header. After 5 wrong passwords from one address, sign-in pauses for 15 minutes. To sign everyone out, change `app_session_secret`. The code is in `src/proxy.ts` and `src/lib/auth/`.
+
+## Proof for every number (Super Admin)
+
+Signed in as Super Admin, a small check-mark button sits next to each number and percentage on Callcenter Stats, the Weekly Scorecard and the Hot leads tiles. It opens a panel with:
+
+- the number on the page next to the same number worked out again from the records (they should match; if ServiceTitan changed since the page loaded, it says so),
+- how the number is counted, and how to find it in ServiceTitan,
+- every ServiceTitan record behind it: Call ID, job number (links to the job), customer (link), agent, call type, and why it counts; for a share, which records are in the top part; for money, each job's invoices,
+- a CSV of the list.
+
+The list comes from the same calculation as the page (`computeStats` and `scoreWeek` report each record they count), so it always adds up to the number. `GET /api/proof` answers the Super Admin only (403 for Admin), and reads only. Call back and hot lead lists also show each call's ServiceTitan Call ID (and in their CSV) to the Super Admin. ServiceTitan page links are in `src/lib/proof/links.ts`; the code is in `src/lib/proof/` and `src/components/proof/`.
 
 ## How live updates work
 

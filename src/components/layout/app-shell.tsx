@@ -9,21 +9,18 @@ import { cn } from "@/lib/utils";
 import { fmtAgo, fmtTime } from "@/lib/time";
 import { useAppStore, type ThemeChoice } from "@/store/app";
 import { useLiveStore } from "@/store/live";
+import { useMeStore, type Me } from "@/store/me";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/primitives";
 import { Logo } from "./logo";
 import { HOME, isActive, NAV, NAV_GROUP } from "./nav";
 
-interface Me {
-  username: string;
-  role: "superadmin" | "admin";
-  roleLabel: string;
-}
-
-/** Who is signed in, asked once per sign-in so the shell can show the role */
+/** Who is signed in, asked once per sign-in so the shell can show the role (shared with the
+ *  rest of the app through the me store) */
 function useMe(pathname: string): Me | null {
-  const [me, setMe] = useState<Me | null>(null);
+  const me = useMeStore((s) => s.me);
+  const setMe = useMeStore((s) => s.set);
   const signedOut = pathname === "/login";
   useEffect(() => {
     if (signedOut) return;
@@ -37,7 +34,7 @@ function useMe(pathname: string): Me | null {
       // Signed out: forget the role, so the next login never shows the last one
       setMe(null);
     };
-  }, [signedOut]);
+  }, [signedOut, setMe]);
   return signedOut ? null : me;
 }
 

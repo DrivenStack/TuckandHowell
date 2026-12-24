@@ -83,10 +83,13 @@ export function BarRow({
   );
 }
 
-export function Tile({ label, value, sub, tone, className }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string; className?: string }) {
+export function Tile({ label, value, sub, tone, className, proof }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string; className?: string; proof?: ReactNode }) {
   return (
     <div className={cn("min-w-0 p-4 sm:p-5", className)}>
-      <p className="truncate text-small text-muted-foreground">{label}</p>
+      <p className="flex min-w-0 items-center gap-1 text-small text-muted-foreground">
+        <span className="truncate">{label}</span>
+        {proof}
+      </p>
       <p className={cn("num mt-1.5 text-[1.75rem] leading-none font-semibold tracking-[-0.03em] sm:text-[2rem]", tone)}>{value}</p>
       {sub ? <p className="mt-1.5 text-caption text-muted-foreground">{sub}</p> : null}
     </div>
@@ -103,14 +106,15 @@ export function Note({ children }: { children: ReactNode }) {
 }
 
 /** A thin bar with its value and unit beside it (two of these compare two counts on one scale) */
-export function PairBar({ value, max, color, label }: { value: number; max: number; color: string; label: string }) {
+export function PairBar({ value, max, color, label, proof }: { value: number; max: number; color: string; label: string; proof?: ReactNode }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-3 min-w-0 flex-1">
         <div className="h-full rounded-r-[4px]" style={{ width: `${Math.max(value ? 1.5 : 0, (value / max) * 100)}%`, background: color }} />
       </div>
-      <span className="num w-20 shrink-0 text-caption">
-        <span className="font-medium text-ink">{fmtInt(value)}</span> <span className="text-muted-foreground">{label}</span>
+      <span className="num flex w-24 shrink-0 items-center text-caption">
+        <span className="font-medium text-ink">{fmtInt(value)}</span>&nbsp;<span className="text-muted-foreground">{label}</span>
+        {proof}
       </span>
     </div>
   );

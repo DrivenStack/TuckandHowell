@@ -8,6 +8,7 @@ import type { AgentCounts, AgentRow, StatsData } from "@/lib/stats/types";
 import { DataTable, type Col } from "@/components/common/data-table";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Proof, useProofOn } from "@/components/proof/proof";
 import { LEVEL_COLOR, Panel, PerformanceKey, Swatch } from "./parts";
 
 const NO_LEVEL = "var(--line-strong)";
@@ -30,6 +31,18 @@ function Rating({ v, words = true }: { v: AgentCounts; words?: boolean }) {
 }
 
 const NO_CALLS: AgentCounts = { pickedUp: 0, leadCalls: 0, booked: 0 };
+
+/** Phones: the verify button for one person, above their numbers (Super Admin only) */
+function AgentProof({ a }: { a: AgentRow }) {
+  const on = useProofOn();
+  if (!on) return null;
+  return (
+    <p className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-caption text-muted-foreground">
+      Verify in ServiceTitan
+      <Proof k={`agent:${a.name}`} label={`${a.name} booking rate`} shown={fmtPct(rateOf(a))} />
+    </p>
+  );
+}
 
 /** One person on a phone: name, rating and bar; tapping opens only their numbers, as a small table */
 function AgentItem({ a, months, open, onToggle }: { a: AgentRow; months: StatsData["months"]; open: boolean; onToggle: () => void }) {
@@ -61,6 +74,7 @@ function AgentItem({ a, months, open, onToggle }: { a: AgentRow; months: StatsDa
       </button>
       {open ? (
         <div id={id} className="mx-2 mt-1 mb-3 overflow-x-auto rounded-[10px] border border-line">
+          <AgentProof a={a} />
           <table className="w-full text-small">
             <caption className="sr-only">{a.name}</caption>
             {cols.length > 1 ? (
@@ -140,7 +154,18 @@ export function AgentsSection({ agents: all, months, csvName }: { agents: AgentR
     { id: "leadCalls", header: "Wanted work", align: "right", value: (a) => a.leadCalls, cell: (a) => fmtInt(a.leadCalls) },
     { id: "booked", header: "Booked", align: "right", value: (a) => a.booked, cell: (a) => fmtInt(a.booked) },
     { id: "notBooked", header: "Not booked", align: "right", value: (a) => a.leadCalls - a.booked, cell: (a) => fmtInt(a.leadCalls - a.booked) },
-    { id: "rate", header: "Booking rate", align: "right", value: (a) => (levelOf(a) ? rateOf(a) : -1), cell: (a) => <Rating v={a} words={false} /> },
+    {
+      id: "rate",
+      header: "Booking rate",
+      align: "right",
+      value: (a) => (levelOf(a) ? rateOf(a) : -1),
+      cell: (a) => (
+        <span className="inline-flex items-center gap-1">
+          <Rating v={a} words={false} />
+          <Proof k={`agent:${a.name}`} label={`${a.name} booking rate`} shown={fmtPct(rateOf(a))} />
+        </span>
+      ),
+    },
   ];
   const csvColumns: Col<AgentRow>[] = [
     { id: "name", header: "Agent", value: (a) => a.name },
@@ -176,7 +201,8 @@ export function AgentsSection({ agents: all, months, csvName }: { agents: AgentR
         <>
           {team.leadCalls ? (
             <p className="mb-5 text-body">
-              The team booked <strong className="num font-semibold">{fmtPct(ratio(team.booked, team.leadCalls))}</strong> of callers who wanted work
+              The team booked <strong className="num font-semibold">{fmtPct(ratio(team.booked, team.leadCalls))}</strong>
+              <Proof k="agents:team" label="Team booking rate" shown={fmtPct(ratio(team.booked, team.leadCalls))} /> of callers who wanted work
               {best ? (
                 <>
                   . Best: <strong className="font-semibold">{best.name}</strong> ({fmtPct(rateOf(best))})
@@ -222,6 +248,7 @@ export function AgentsSection({ agents: all, months, csvName }: { agents: AgentR
                   </div>
                   <p className="text-right text-small">
                     <Rating v={a} />
+                    <Proof k={`agent:${a.name}`} label={`${a.name} booking rate`} shown={fmtPct(rateOf(a))} className="ml-1" />
                     <span className="num block text-caption text-muted-foreground">
                       {`${fmtInt(a.booked)} booked · ${fmtInt(a.leadCalls - a.booked)} not booked`}
                     </span>

@@ -12,6 +12,8 @@
  */
 import { buildCallbackRows, type LiveCall } from "@/lib/callbacks/live";
 import { readTries } from "@/lib/callbacks/lead-touches";
+import { fmtElapsed } from "@/lib/format";
+import type { ProofSink } from "@/lib/proof/types";
 import { fmt, nyAddDays, nyStartOfDay, nyStartOfWeek } from "@/lib/time";
 import type { CancelLog, Job } from "./types";
 
@@ -94,7 +96,8 @@ const tally = (names: string[]): Count[] => {
   return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 };
 
-export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; logs: CancelLog[]; reasons: Record<number, string>; now: number }): WeekScore {
+/** `proof`, when given, is told every record behind every number (Super Admin proof lists) */
+export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; logs: CancelLog[]; reasons: Record<number, string>; now: number }, proof?: ProofSink): WeekScore {
   const end = nyAddDays(start, 7);
   const last = Math.min(end, d.now) - 1;
   const inWeek = (t: number) => t >= start && t < end;
@@ -106,7 +109,12 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
   const unbooked = inbound.filter((c) => c.callType === "Unbooked");
   const booked = inbound.filter((c) => c.callType === "Booked");
   let onFollowUp = 0;
-  for (const c of d.calls) for (const t of readTries(c.memo)) if (t.outcome === "Declined" && inWeek(t.at)) onFollowUp++;
+  for (const c of d.calls)
+    for (const t of readTries(c.memo))
+      if (t.outcome === "Declined" && inWeek(t.at)) {
+        onFollowUp++;
+        proof?.("sc:followup", { callId: c.id, at: t.at, detail: `Try ${t.n} ticked Declined by ${t.by}${t.note ? `: ${t.note}` : ""}` });
+      }
 
   // The latest cancel log per job says why it was canceled
   const logByJob = new Map<number, CancelLog>();
@@ -123,6 +131,28 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
       return { jobId: j.id, number: j.number, createdAt: j.createdAt, canceledAt: log?.at ?? null, reason, memo: log?.memo ?? null };
     })
     .sort((a, b) => (b.canceledAt ?? b.createdAt) - (a.canceledAt ?? a.createdAt));
+
+  if (proof) {
+    for (const r of missedRows) {
+      const how = r.done ? (r.doneBy === "us" ? `Called back${r.returnMs !== null ? ` after ${fmtElapsed(r.returnMs)}` : ""}` : r.doneBy === "customer" ? "They called us again" : "Marked done by hand") : "Still open";
+      const ref = { callId: r.callId, detail: `${r.type}. ${how}` };
+      proof("sc:missed", ref);
+      proof(`sc:missed:${r.type === "Abandoned" ? "abandoned" : "missed"}`, ref);
+      if (!r.done) proof("sc:missed:open", ref);
+      if (r.returnMs !== null) proof("sc:missed:median", { ...ref, waitMs: r.returnMs });
+    }
+    for (const c of [...unbooked, ...booked]) {
+      const reason = c.reason?.trim() || "No reason given";
+      proof("sc:declined", { callId: c.id, counted: c.callType === "Unbooked", detail: c.callType === "Unbooked" ? `Reason: ${reason}` : undefined });
+      if (c.callType === "Unbooked") proof(`sc:declined-reason:${reason}`, { callId: c.id, detail: `Reason: ${reason}` });
+    }
+    const canceled = new Map(list.map((j) => [j.jobId, j]));
+    for (const j of created) {
+      const x = canceled.get(j.id);
+      proof("sc:cancel", { jobId: j.id, counted: !!x, detail: x ? `Canceled: ${x.reason}${x.memo ? ` (${x.memo})` : ""}` : undefined });
+      if (x) proof(`sc:cancel-reason:${x.reason}`, { jobId: j.id, detail: `Canceled: ${x.reason}${x.memo ? ` (${x.memo})` : ""}` });
+    }
+  }
 
   return {
     start,

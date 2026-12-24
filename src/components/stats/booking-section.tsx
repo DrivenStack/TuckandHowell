@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, LabelList, Tooltip, XAxis, YAxis } from "
 import { fmtInt, fmtPct } from "@/lib/format";
 import type { SpeedBookingRow } from "@/lib/stats/types";
 import { axisProps, ChartBox, cursorFill, gridProps, makeTooltip } from "@/components/charts/kit";
+import { Proof, useProofOn } from "@/components/proof/proof";
 import { Note, Panel } from "./parts";
 
 /** Groups with fewer call backs than this are too small to compare */
@@ -78,10 +79,27 @@ export function BookingSection({ rows }: { rows: SpeedBookingRow[] }) {
               </Bar>
             </BarChart>
           </ChartBox>
+          <BookingProofs points={points} />
           {comparable.length < rows.length ? <Note>Groups with fewer than {MIN_SAMPLE} call backs are too small to compare. Pick a longer date range for a clearer picture.</Note> : null}
         </>
       )}
     </Panel>
+  );
+}
+
+/** Super Admin: a verify button for each group in the chart */
+function BookingProofs({ points }: { points: Point[] }) {
+  const on = useProofOn();
+  if (!on) return null;
+  return (
+    <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-caption text-muted-foreground" aria-label="Verify each group">
+      {points.map((p) => (
+        <li key={p.id} className="flex items-center">
+          {p.short}: <span className="num ml-1 font-medium text-ink">{fmtPct(p.rate)}</span>
+          <Proof k={`speed-booking:${p.id}`} label={`Booked after a call back ${PHRASE[p.id] ?? p.label}`} shown={fmtPct(p.rate)} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

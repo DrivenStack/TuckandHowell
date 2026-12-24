@@ -4,7 +4,7 @@
  * Stats: call backs, campaigns, lead to invoice, call back speed vs booking, and calls picked
  * up and booked by agent, for any date range. Calculated on the server from ServiceTitan (see lib/stats/compute.ts).
  */
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { fmtInt, fmtUsd } from "@/lib/format";
 import type { RangePreset } from "@/lib/range";
@@ -19,6 +19,8 @@ import { CampaignsSection } from "@/components/stats/campaigns-section";
 import { HotLeadsSection } from "@/components/stats/hot-leads-section";
 import { LeadsSection } from "@/components/stats/leads-section";
 import { Tile } from "@/components/stats/parts";
+import { Proof, ProofScopeProvider } from "@/components/proof/proof";
+import type { ProofScope } from "@/lib/proof/types";
 import { ConnectionError, StaleNotice } from "./callbacks";
 
 export function StatsView() {
@@ -29,6 +31,10 @@ export function StatsView() {
   const data = live.data;
   // Only used once data has loaded, so the range is set
   const csv = (what: string) => `${what}-${fmt(range.from, "yyyy-MM-dd")}-to-${fmt(range.to, "yyyy-MM-dd")}`;
+  // Proof lists use the exact dates the server worked these numbers out for
+  const from = data?.from;
+  const to = data?.to;
+  const scope = useMemo<ProofScope | null>(() => (from !== undefined && to !== undefined ? { page: "stats", from, to } : null), [from, to]);
 
   return (
     <div>
@@ -53,7 +59,7 @@ export function StatsView() {
           <StatsLoading />
         )
       ) : (
-        <>
+        <ProofScopeProvider scope={scope}>
           <StaleNotice error={live.error} />
           <Totals data={data} rangeLabel={range.label} />
           <div className="mt-6 grid gap-6">
@@ -65,7 +71,7 @@ export function StatsView() {
             <BookingSection rows={data.speedVsBooking} />
           </div>
           <SourceNote source="ServiceTitan calls, jobs, invoices and campaigns, refreshed every minute" className="mt-6" />
-        </>
+        </ProofScopeProvider>
       )}
     </div>
   );
@@ -86,23 +92,24 @@ function StatsLoading() {
 function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
   const t = data.totals;
   const open = data.outcomes.open;
-  const tiles: { label: string; value: string; sub: ReactNode; tone?: string }[] = [
-    { label: "Calls in", value: fmtInt(t.inboundCalls), sub: <span className="hidden lg:inline">{rangeLabel}</span> },
+  const tiles: { k: string; label: string; value: string; sub: ReactNode; tone?: string }[] = [
+    { k: "calls-in", label: "Calls in", value: fmtInt(t.inboundCalls), sub: <span className="hidden lg:inline">{rangeLabel}</span> },
     {
+      k: "cb:open",
       label: "Open call backs",
       value: fmtInt(open),
       sub: open ? "Still waiting for a call" : "All handled",
       tone: open ? "text-alarm" : undefined,
     },
-    { label: "Booked calls", value: fmtInt(t.bookedCalls), sub: "Calls in typed Booked" },
-    { label: "Jobs created", value: fmtInt(t.jobsBooked), sub: "From calls, web and office" },
-    { label: "Invoiced", value: fmtUsd(t.invoiced), sub: "For those jobs" },
-    { label: "Paid", value: fmtUsd(t.paid), sub: `${fmtUsd(Math.max(0, t.invoiced - t.paid))} still owed` },
+    { k: "booked-calls", label: "Booked calls", value: fmtInt(t.bookedCalls), sub: "Calls in typed Booked" },
+    { k: "jobs-created", label: "Jobs created", value: fmtInt(t.jobsBooked), sub: "From calls, web and office" },
+    { k: "invoiced", label: "Invoiced", value: fmtUsd(t.invoiced), sub: "For those jobs" },
+    { k: "paid", label: "Paid", value: fmtUsd(t.paid), sub: `${fmtUsd(Math.max(0, t.invoiced - t.paid))} still owed` },
   ];
   return (
     <section aria-label="Totals" className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-3 xl:grid-cols-6">
       {tiles.map((c) => (
-        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} tone={c.tone} className="bg-panel" />
+        <Tile key={c.label} label={c.label} value={c.value} sub={c.sub} tone={c.tone} className="bg-panel" proof={<Proof k={c.k} label={c.label} shown={c.value} />} />
       ))}
     </section>
   );

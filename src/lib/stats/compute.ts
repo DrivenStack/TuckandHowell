@@ -17,7 +17,8 @@
  */
 import { buildHotLeads, summarizeHotLeads } from "@/lib/callbacks/hot-leads";
 import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type LiveCall } from "@/lib/callbacks/live";
-import { median } from "@/lib/format";
+import { fmtElapsed, median } from "@/lib/format";
+import type { ProofSink } from "@/lib/proof/types";
 import { DAY, fmt, nyParts, nyStartOfMonth, nyTime } from "@/lib/time";
 import type { AgentRow, Bucket, Campaign, CampaignRow, Invoice, Job, LeadOutcome, LeadRow, SpeedBookingRow, StatsData } from "./types";
 
@@ -65,7 +66,12 @@ export interface StatsInput {
   syncedAt: number;
 }
 
-export function computeStats({ calls, jobs, invoices, campaigns, from, to, syncedAt }: StatsInput): StatsData {
+/**
+ * `proof`, when given, is told every record that goes into every number (Super Admin proof lists).
+ * It never changes the numbers.
+ */
+export function computeStats({ calls, jobs, invoices, campaigns, from, to, syncedAt }: StatsInput, proof?: ProofSink): StatsData {
+  const put: ProofSink = proof ?? (() => {});
   const inRange = (t: number) => t >= from && t <= to;
   const rows = buildCallbackRows(calls, from, to);
   const callsById = new Map(calls.map((c) => [c.id, c]));
@@ -122,6 +128,21 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   const open = rows.filter((r) => !r.done);
   const usTimes = us.map((r) => r.returnMs).filter((v): v is number => v !== null);
   const customerTimes = customer.map((r) => (r.calledBackAt ?? r.at) - r.at);
+  if (proof) {
+    for (const r of rows) {
+      const how = r.doneBy === "us" ? `Called back${r.returnMs !== null ? ` after ${fmtElapsed(r.returnMs)}` : ""}${r.calledBackBy ? ` by ${r.calledBackBy}` : ""}` : r.doneBy === "customer" ? "They called us again and a CSR answered" : r.doneBy === "hand" ? `Marked done by hand: ${r.handDone?.note ?? ""}` : "Nobody has called back yet";
+      put(`cb:${r.doneBy ?? "open"}`, { callId: r.callId, detail: `${r.type}. ${how}` });
+    }
+    for (const r of us) {
+      if (r.returnMs === null) continue;
+      put("us-median", { callId: r.callId, waitMs: r.returnMs, detail: `Waited ${fmtElapsed(r.returnMs)}` });
+      for (const b of SPEED_BUCKETS) put(`us-speed:${b.id}`, { callId: r.callId, counted: b.test(r.returnMs), detail: `Waited ${fmtElapsed(r.returnMs)}` });
+    }
+    for (const r of customer) {
+      const ms = (r.calledBackAt ?? r.at) - r.at;
+      for (const b of SPEED_BUCKETS) put(`customer-speed:${b.id}`, { callId: r.callId, counted: b.test(ms), detail: `Called us again after ${fmtElapsed(ms)}` });
+    }
+  }
   const bins = timeBins(from, to);
   const openBins = binCounts(
     bins,
@@ -133,7 +154,9 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     const inBucket = us.filter((r) => r.returnMs !== null && b.test(r.returnMs));
     const booked = inBucket.filter((r) => {
       const c = callsById.get(r.callId);
-      return c ? bookedWithin(c) : false;
+      const yes = c ? bookedWithin(c) : false;
+      put(`speed-booking:${b.id}`, { callId: r.callId, counted: yes, detail: `Called back after ${fmtElapsed(r.returnMs ?? 0)}. ${yes ? "Booked within 3 days" : "No booking within 3 days"}` });
+      return yes;
     }).length;
     return { id: b.id, label: b.label, level: b.level, calls: inBucket.length, booked, rate: inBucket.length ? booked / inBucket.length : 0 };
   });
@@ -165,6 +188,10 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     row.calls++;
     if (c.callType && LEAD_TYPES.has(c.callType)) row.leadCalls++;
     if (c.callType === "Booked") row.bookedCalls++;
+    put(`campaign:${k.key}:calls`, { callId: c.id, detail: c.campaignId ? "Campaign on the call" : k.key === "none" ? "No campaign on the call or its number" : "Campaign of the number dialed" });
+    if (c.callType && LEAD_TYPES.has(c.callType)) put(`campaign:${k.key}:conversion`, { callId: c.id, counted: c.callType === "Booked" });
+    put("calls-in", { callId: c.id });
+    if (c.callType === "Booked") put("booked-calls", { callId: c.id });
   }
   const jobsInRange = jobs.filter((j) => inRange(j.createdAt));
   for (const j of jobsInRange) {
@@ -173,6 +200,8 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     row.jobs++;
     row.invoiced += invoicedOf(j.id);
     row.paid += paidOf(j.id);
+    put(`campaign:${row.key}:jobs`, { jobId: j.id });
+    put("jobs-created", { jobId: j.id });
   }
   for (const row of campaignRows.values()) row.conversion = row.leadCalls ? row.bookedCalls / row.leadCalls : 0;
 
@@ -217,6 +246,16 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     })
     .sort((a, b) => b.at - a.at);
 
+  if (proof) {
+    for (const l of leads) {
+      const ref = { callId: l.callId, jobId: l.job?.id, detail: `${l.outcome === "Answered" ? "Answered" : `Call back: ${l.outcome}`}${l.job ? `. Job #${l.job.number} ${l.jobLink === "call" ? "booked on this call" : "for this customer within 3 days"}` : ""}` };
+      put("funnel:leads", ref);
+      put("funnel:reached", { ...ref, counted: l.outcome !== "Still open" });
+      put("funnel:jobs", { ...ref, counted: !!l.job });
+      put("funnel:invoiced", { ...ref, counted: l.invoiced > 0 });
+    }
+  }
+
   /* ---------- Agents ---------- */
   const agents = new Map<string, AgentRow>();
   const agent = (name: string) => {
@@ -237,6 +276,8 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     if (c.callType === "Booked" || c.callType === "Unbooked") {
       a.leadCalls++;
       m.leadCalls++;
+      put(`agent:${a.name}`, { callId: c.id, counted: c.callType === "Booked" });
+      put("agents:team", { callId: c.id, counted: c.callType === "Booked" });
     }
     if (c.callType === "Booked") {
       a.booked++;

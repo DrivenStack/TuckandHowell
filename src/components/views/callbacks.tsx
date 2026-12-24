@@ -13,6 +13,9 @@ import { DataTable, type Col } from "@/components/common/data-table";
 import { DateRangePicker, EmptyState, PageHeader, PageSkeleton, SourceNote } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useIsSuperAdmin } from "@/store/me";
+import { ProofScopeProvider } from "@/components/proof/proof";
+import type { ProofScope } from "@/lib/proof/types";
 import { HotLeads } from "./hot-leads";
 import { DoneDialog } from "./done-dialog";
 import { NoteCell } from "./note-cell";
@@ -47,6 +50,8 @@ export function CallbacksView() {
     window.history.replaceState(null, "", v === "hot" ? HOT_HASH : window.location.pathname);
   };
   const hotCount = hot.rows.filter((r) => r.status === "Hot").length;
+  // Proof lists (Super Admin) for the hot lead numbers use the page's dates
+  const scope = useMemo<ProofScope | null>(() => (range.from ? { page: "stats", from: range.from, to: range.to } : null), [range.from, range.to]);
   const open = live.rows.filter((r) => !r.done).length;
 
   const views: { id: View; label: string; icon: LucideIcon; count: number | null }[] = [
@@ -103,7 +108,9 @@ export function CallbacksView() {
         ) : (
           <>
             <StaleNotice error={hot.error} />
-            <HotLeads rows={hot.rows} onSaved={hot.reload} rangeLabel={range.label} csvName={`hot-leads-${preset}`} />
+            <ProofScopeProvider scope={scope}>
+              <HotLeads rows={hot.rows} onSaved={hot.reload} rangeLabel={range.label} csvName={`hot-leads-${preset}`} />
+            </ProofScopeProvider>
           </>
         )
       ) : live.status === "loading" ? (
@@ -172,6 +179,7 @@ function Callbacks({
   const [query, setQuery] = useState("");
   /** The call back being marked done (or put back), while its dialog is open */
   const [asking, setAsking] = useState<CallbackRow | null>(null);
+  const superAdmin = useIsSuperAdmin();
 
   // A one-second clock so "Waiting 45 sec" counts up live
   const baseNow = useNow();
@@ -230,6 +238,8 @@ function Callbacks({
         <span className="num flex flex-col leading-tight" title={fmt(r.at, "EEEE, MMMM d, yyyy")}>
           <span className="font-medium whitespace-nowrap">{fmt(r.at, "MMM d")}</span>
           <span className="mt-0.5 text-caption whitespace-nowrap text-muted-foreground">{fmtTime(r.at)}</span>
+          {/* Super Admin: the ServiceTitan Call ID, to look the call up */}
+          {superAdmin ? <span className="mt-0.5 text-caption whitespace-nowrap text-cool" title="ServiceTitan Call ID">ID {r.callId}</span> : null}
         </span>
       ),
     },
@@ -307,6 +317,7 @@ function Callbacks({
 
   // The CSV keeps one column per detail, for spreadsheets
   const csvColumns: Col<CallbackRow>[] = [
+    ...(superAdmin ? [{ id: "callId", header: "ServiceTitan Call ID", value: (r: CallbackRow) => r.callId }] : []),
     { id: "date", header: "Call date", value: (r) => fmt(r.at, "yyyy-MM-dd") },
     { id: "time", header: "Time", value: (r) => fmtTime(r.at) },
     { id: "type", header: "Type", value: (r) => r.type },

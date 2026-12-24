@@ -6,6 +6,7 @@ import { fmtInt, fmtPct, fmtUsd } from "@/lib/format";
 import type { CampaignRow } from "@/lib/stats/types";
 import { ChartLegend } from "@/components/charts/kit";
 import { DataTable, type Col } from "@/components/common/data-table";
+import { Proof } from "@/components/proof/proof";
 import { BarRow, MoreDetails, PairBar, Panel } from "./parts";
 
 const CALLS = "var(--series-ai)";
@@ -17,6 +18,16 @@ const SORTS: { id: SortKey; label: string }[] = [
   { id: "calls", label: "Calls" },
   { id: "invoiced", label: "Invoiced" },
 ];
+
+/** A table number with its verify button. `total`: the number is the whole of a share (lead calls). */
+function WithProof({ k, label, shown, strong, total }: { k: string; label: string; shown: string; strong?: boolean; total?: boolean }) {
+  return (
+    <span className={cn("inline-flex items-center justify-end gap-0.5", strong && "font-medium")}>
+      {shown}
+      <Proof k={k} label={label} shown={total ? `all:${shown}` : shown} />
+    </span>
+  );
+}
 
 export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvName: string }) {
   const [sort, setSort] = useState<SortKey>("jobs");
@@ -47,13 +58,13 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
         </span>
       ),
     },
-    { id: "calls", header: "Calls", align: "right", value: (r) => r.calls, cell: (r) => fmtInt(r.calls) },
-    { id: "leadCalls", header: "Lead calls", align: "right", value: (r) => r.leadCalls, cell: (r) => fmtInt(r.leadCalls) },
-    { id: "bookedCalls", header: "Booked calls", align: "right", value: (r) => r.bookedCalls, cell: (r) => fmtInt(r.bookedCalls) },
-    { id: "conversion", header: "Conversion", align: "right", value: (r) => r.conversion, cell: (r) => (r.leadCalls ? fmtPct(r.conversion) : "–") },
-    { id: "jobs", header: "Jobs created", align: "right", value: (r) => r.jobs, cell: (r) => <span className="font-medium">{fmtInt(r.jobs)}</span> },
-    { id: "invoiced", header: "Invoiced", align: "right", value: (r) => Math.round(r.invoiced), cell: (r) => fmtUsd(r.invoiced) },
-    { id: "paid", header: "Paid", align: "right", value: (r) => Math.round(r.paid), cell: (r) => fmtUsd(r.paid) },
+    { id: "calls", header: "Calls", align: "right", value: (r) => r.calls, cell: (r) => <WithProof k={`campaign:${r.key}:calls`} label={`${r.name} calls`} shown={fmtInt(r.calls)} /> },
+    { id: "leadCalls", header: "Lead calls", align: "right", value: (r) => r.leadCalls, cell: (r) => (r.leadCalls ? <WithProof k={`campaign:${r.key}:conversion`} label={`${r.name} lead calls`} shown={fmtInt(r.leadCalls)} total /> : "0") },
+    { id: "bookedCalls", header: "Booked calls", align: "right", value: (r) => r.bookedCalls, cell: (r) => (r.leadCalls ? <WithProof k={`campaign:${r.key}:conversion`} label={`${r.name} booked calls`} shown={fmtInt(r.bookedCalls)} /> : "0") },
+    { id: "conversion", header: "Conversion", align: "right", value: (r) => r.conversion, cell: (r) => (r.leadCalls ? <WithProof k={`campaign:${r.key}:conversion`} label={`${r.name} conversion`} shown={fmtPct(r.conversion)} /> : "–") },
+    { id: "jobs", header: "Jobs created", align: "right", value: (r) => r.jobs, cell: (r) => <WithProof k={`campaign:${r.key}:jobs`} label={`${r.name} jobs created`} shown={fmtInt(r.jobs)} strong /> },
+    { id: "invoiced", header: "Invoiced", align: "right", value: (r) => Math.round(r.invoiced), cell: (r) => <WithProof k={`campaign:${r.key}:invoiced`} label={`${r.name} invoiced`} shown={fmtUsd(r.invoiced)} /> },
+    { id: "paid", header: "Paid", align: "right", value: (r) => Math.round(r.paid), cell: (r) => <WithProof k={`campaign:${r.key}:paid`} label={`${r.name} paid`} shown={fmtUsd(r.paid)} /> },
   ];
 
   return (
@@ -98,7 +109,12 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
               <BarRow
                 key={r.key}
                 label={<span className="font-medium">{r.name}</span>}
-                value={sort === "invoiced" ? fmtUsd(r.invoiced) : `${fmtInt(r[sort])} ${sort === "jobs" ? "jobs" : "calls"}`}
+                value={
+                  <span className="inline-flex items-center gap-0.5">
+                    {sort === "invoiced" ? fmtUsd(r.invoiced) : `${fmtInt(r[sort])} ${sort === "jobs" ? "jobs" : "calls"}`}
+                    <Proof k={`campaign:${r.key}:${sort}`} label={`${r.name} ${sort}`} shown={sort === "invoiced" ? fmtUsd(r.invoiced) : fmtInt(r[sort])} />
+                  </span>
+                }
                 share={r[sort] / smallMax}
                 color={sort === "calls" ? CALLS : JOBS}
                 title={r.name}
@@ -114,13 +130,17 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
                   <p className="truncate text-small font-medium" title={r.name}>
                     {r.name}
                   </p>
-                  <p className="num text-caption text-muted-foreground">
-                    {r.leadCalls ? `${fmtPct(r.conversion)} of lead calls booked` : "No lead calls"} · {fmtUsd(r.invoiced)} invoiced
+                  <p className="num flex flex-wrap items-center text-caption text-muted-foreground">
+                    {r.leadCalls ? `${fmtPct(r.conversion)} of lead calls booked` : "No lead calls"}
+                    {r.leadCalls ? <Proof k={`campaign:${r.key}:conversion`} label={`${r.name} conversion`} shown={fmtPct(r.conversion)} /> : null}
+                    <span className="mx-1">·</span>
+                    {fmtUsd(r.invoiced)} invoiced
+                    <Proof k={`campaign:${r.key}:invoiced`} label={`${r.name} invoiced`} shown={fmtUsd(r.invoiced)} />
                   </p>
                 </div>
                 <div className="space-y-1" title={`${r.name}: ${r.calls} calls, ${r.jobs} jobs created`}>
-                  <PairBar value={r.calls} max={max} color={CALLS} label="calls" />
-                  <PairBar value={r.jobs} max={max} color={JOBS} label="jobs" />
+                  <PairBar value={r.calls} max={max} color={CALLS} label="calls" proof={<Proof k={`campaign:${r.key}:calls`} label={`${r.name} calls`} shown={fmtInt(r.calls)} />} />
+                  <PairBar value={r.jobs} max={max} color={JOBS} label="jobs" proof={<Proof k={`campaign:${r.key}:jobs`} label={`${r.name} jobs created`} shown={fmtInt(r.jobs)} />} />
                 </div>
               </li>
             ))}

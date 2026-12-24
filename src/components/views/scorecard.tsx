@@ -5,6 +5,7 @@
  * one week (Monday to Sunday), next to the week before. The week is kept in the address
  * (?week=2026-12-14), so a reload or a shared link shows the same week. Rules in lib/stats/scorecard.ts.
  */
+import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
@@ -15,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { useLiveScorecard, useNow } from "@/components/app/hooks";
 import { PageHeader, SourceNote } from "@/components/common/page";
 import { BarRow, MoreDetails, Panel, Tile } from "@/components/stats/parts";
+import { Proof, ProofScopeProvider } from "@/components/proof/proof";
+import type { ProofScope } from "@/lib/proof/types";
 import { ConnectionError, StaleNotice } from "./callbacks";
 
 const MISSED = "var(--outcome-open)";
@@ -40,6 +43,9 @@ export function ScorecardView() {
   const week = thisWeek && oldest ? (asked && asked >= oldest && asked <= thisWeek ? asked : thisWeek) : null;
   const live = useLiveScorecard(week);
   const data = live.data;
+  // Proof lists are for the week these numbers were worked out for
+  const shownWeek = data?.week.start;
+  const scope = useMemo<ProofScope | null>(() => (shownWeek !== undefined ? { page: "scorecard", week: shownWeek } : null), [shownWeek]);
 
   const go = (w: number) => {
     // This week needs no address: a plain /scorecard always opens the current week
@@ -63,7 +69,7 @@ export function ScorecardView() {
           </p>
         )
       ) : (
-        <>
+        <ProofScopeProvider scope={scope}>
           <StaleNotice error={live.error} />
           <Tiles data={data} />
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -72,7 +78,7 @@ export function ScorecardView() {
             <CancellationsPanel w={data.week} className="lg:col-span-2" />
           </div>
           <SourceNote source="ServiceTitan calls, jobs and job cancellations, refreshed every minute" className="mt-6" />
-        </>
+        </ProofScopeProvider>
       )}
     </div>
   );
@@ -117,8 +123,9 @@ function LastWeek({ value }: { value: string }) {
 function Tiles({ data }: { data: Scorecard }) {
   const { week: w, prev: p } = data;
   const top = w.cancellations.reasons[0];
-  const tiles = [
+  const tiles: { label: string; value: ReactNode; tone?: string; sub: ReactNode; proof: ReactNode }[] = [
     {
+      proof: <Proof k="sc:missed" label="Missed calls" shown={fmtInt(w.missed.total)} />,
       label: "Missed calls",
       value: fmtInt(w.missed.total),
       tone: w.missed.stillOpen ? "text-alarm" : undefined,
@@ -131,6 +138,7 @@ function Tiles({ data }: { data: Scorecard }) {
       ),
     },
     {
+      proof: <Proof k="sc:declined" label="Declined calls" shown={fmtInt(w.declined.total)} />,
       label: "Declined calls",
       value: fmtInt(w.declined.total),
       sub: (
@@ -142,6 +150,7 @@ function Tiles({ data }: { data: Scorecard }) {
       ),
     },
     {
+      proof: w.cancellations.rate === null ? null : <Proof k="sc:cancel" label="Cancellation rate" shown={fmtPct(w.cancellations.rate)} />,
       label: "Cancellation rate",
       value: w.cancellations.rate === null ? "–" : fmtPct(w.cancellations.rate),
       sub: (
@@ -153,6 +162,7 @@ function Tiles({ data }: { data: Scorecard }) {
       ),
     },
     {
+      proof: top ? <Proof k={`sc:cancel-reason:${top.name}`} label={`Canceled: ${top.name}`} shown={fmtInt(top.count)} /> : null,
       label: "Top cancel reason",
       value: top ? <span className="line-clamp-2 text-[1.125rem] leading-snug tracking-normal sm:text-[1.25rem]">{top.name}</span> : "–",
       sub: top ? (
@@ -169,20 +179,32 @@ function Tiles({ data }: { data: Scorecard }) {
   return (
     <section aria-label={`Week of ${w.label}`} className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-4">
       {tiles.map((t) => (
-        <Tile key={t.label} label={t.label} value={t.value} sub={t.sub} tone={t.tone} className="bg-panel" />
+        <Tile key={t.label} label={t.label} value={t.value} sub={t.sub} tone={t.tone} className="bg-panel" proof={t.proof} />
       ))}
     </section>
   );
 }
 
 /** Reasons as bars, most first; past the top few they fold into "Other" */
-function ReasonBars({ items, total, color, label }: { items: Count[]; total: number; color: string; label: string }) {
+function ReasonBars({ items, total, color, label, proofKey }: { items: Count[]; total: number; color: string; label: string; proofKey: string }) {
   const shown = items.length > TOP_REASONS + 1 ? [...items.slice(0, TOP_REASONS), { name: "Other", count: items.slice(TOP_REASONS).reduce((s, r) => s + r.count, 0) }] : items;
   const max = Math.max(1, ...shown.map((r) => r.count));
   return (
     <ul className="space-y-3" aria-label={label}>
       {shown.map((r) => (
-        <BarRow key={r.name} label={r.name} value={`${fmtInt(r.count)} · ${fmtPct(ratio(r.count, total))}`} share={r.count / max} color={color} />
+        <BarRow
+          key={r.name}
+          label={r.name}
+          value={
+            <span className="inline-flex items-center gap-0.5">
+              {fmtInt(r.count)} · {fmtPct(ratio(r.count, total))}
+              {/* "Other" is several reasons together: each has its own list */}
+              {r.name === "Other" && items.length > TOP_REASONS + 1 ? null : <Proof k={`${proofKey}:${r.name}`} label={r.name} shown={fmtInt(r.count)} />}
+            </span>
+          }
+          share={r.count / max}
+          color={color}
+        />
       ))}
     </ul>
   );
@@ -209,19 +231,47 @@ function MissedPanel({ w }: { w: WeekScore }) {
       ) : (
         <>
           <p className="mb-5 text-body">
-            <strong className="num font-semibold">{fmtInt(m.total)}</strong> missed calls.{" "}
+            <strong className="num font-semibold">{fmtInt(m.total)}</strong>
+            <Proof k="sc:missed" label="Missed calls" shown={fmtInt(m.total)} /> missed calls.{" "}
             {m.stillOpen ? (
               <>
-                <strong className="num font-semibold text-alarm">{fmtInt(m.stillOpen)}</strong> still need a call back.
+                <strong className="num font-semibold text-alarm">{fmtInt(m.stillOpen)}</strong>
+                <Proof k="sc:missed:open" label="Missed calls still open" shown={fmtInt(m.stillOpen)} /> still need a call back.
               </>
             ) : (
               "Every one has been called back or got through."
             )}
-            {m.medianReturnMs !== null ? <> Half were called back within {fmtElapsed(m.medianReturnMs)}.</> : null}
+            {m.medianReturnMs !== null ? (
+              <>
+                {" "}
+                Half were called back within {fmtElapsed(m.medianReturnMs)}
+                <Proof k="sc:missed:median" label="Usual wait for our call back" shown={fmtElapsed(m.medianReturnMs)} />.
+              </>
+            ) : null}
           </p>
           <ul className="space-y-3" aria-label="Missed calls by type">
-            <BarRow label="Abandoned (hung up first)" value={fmtInt(m.abandoned)} share={m.abandoned / max} color={MISSED} />
-            <BarRow label="Missed (nobody answered)" value={fmtInt(m.missed)} share={m.missed / max} color={MISSED} />
+            <BarRow
+              label="Abandoned (hung up first)"
+              value={
+                <span className="inline-flex items-center gap-0.5">
+                  {fmtInt(m.abandoned)}
+                  <Proof k="sc:missed:abandoned" label="Abandoned calls" shown={fmtInt(m.abandoned)} />
+                </span>
+              }
+              share={m.abandoned / max}
+              color={MISSED}
+            />
+            <BarRow
+              label="Missed (nobody answered)"
+              value={
+                <span className="inline-flex items-center gap-0.5">
+                  {fmtInt(m.missed)}
+                  <Proof k="sc:missed:missed" label="Missed calls (nobody answered)" shown={fmtInt(m.missed)} />
+                </span>
+              }
+              share={m.missed / max}
+              color={MISSED}
+            />
           </ul>
         </>
       )}
@@ -249,15 +299,17 @@ function DeclinedPanel({ w }: { w: WeekScore }) {
       ) : (
         <>
           <p className="mb-5 text-body">
-            <strong className="num font-semibold">{fmtInt(d.total)}</strong> of {fmtInt(d.leadCalls)} callers who wanted work did not book ({fmtPct(ratio(d.total, d.leadCalls))}).
+            <strong className="num font-semibold">{fmtInt(d.total)}</strong> of {fmtInt(d.leadCalls)} callers who wanted work did not book ({fmtPct(ratio(d.total, d.leadCalls))})
+            <Proof k="sc:declined" label="Declined calls" shown={fmtPct(ratio(d.total, d.leadCalls))} />.
             {d.onFollowUp ? (
               <>
                 {" "}
-                <strong className="num font-semibold">{fmtInt(d.onFollowUp)}</strong> hot {d.onFollowUp === 1 ? "lead" : "leads"} said no on a follow-up try.
+                <strong className="num font-semibold">{fmtInt(d.onFollowUp)}</strong>
+                <Proof k="sc:followup" label="Declined on a follow-up try" shown={fmtInt(d.onFollowUp)} /> hot {d.onFollowUp === 1 ? "lead" : "leads"} said no on a follow-up try.
               </>
             ) : null}
           </p>
-          <ReasonBars items={d.reasons} total={d.total} color={DECLINED} label="Declined calls by call reason" />
+          <ReasonBars items={d.reasons} total={d.total} color={DECLINED} label="Declined calls by call reason" proofKey="sc:declined-reason" />
         </>
       )}
     </Panel>
@@ -280,11 +332,12 @@ function CancellationsPanel({ w, className }: { w: WeekScore; className?: string
         <>
           <p className="mb-5 text-body">
             <strong className="num font-semibold">{fmtInt(c.canceled)}</strong> of {fmtInt(c.jobs)} jobs created this week {c.canceled === 1 ? "was" : "were"} canceled (
-            <strong className="num font-semibold">{fmtPct(c.rate ?? 0)}</strong>).
+            <strong className="num font-semibold">{fmtPct(c.rate ?? 0)}</strong>
+            <Proof k="sc:cancel" label="Cancellation rate" shown={fmtPct(c.rate ?? 0)} />).
           </p>
           {c.canceled ? (
             <>
-              <ReasonBars items={c.reasons} total={c.canceled} color={CANCELED} label="Canceled jobs by reason" />
+              <ReasonBars items={c.reasons} total={c.canceled} color={CANCELED} label="Canceled jobs by reason" proofKey="sc:cancel-reason" />
               <MoreDetails label={`the ${fmtInt(c.canceled)} canceled ${c.canceled === 1 ? "job" : "jobs"}`}>
                 <ul className="divide-y divide-line rounded-[12px] border border-line">
                   {c.list.map((j) => (
