@@ -130,8 +130,8 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
   const customerTimes = customer.map((r) => (r.calledBackAt ?? r.at) - r.at);
   if (proof) {
     for (const r of rows) {
-      const how = r.doneBy === "us" ? `Called back${r.returnMs !== null ? ` after ${fmtElapsed(r.returnMs)}` : ""}${r.calledBackBy ? ` by ${r.calledBackBy}` : ""}` : r.doneBy === "customer" ? "They called us again and a CSR answered" : r.doneBy === "hand" ? `Marked done by hand: ${r.handDone?.note ?? ""}` : "Nobody has called back yet";
-      put(`cb:${r.doneBy ?? "open"}`, { callId: r.callId, detail: `${r.type}. ${how}` });
+      const how = r.doneBy === "us" ? `Called back${r.returnMs !== null ? ` after ${fmtElapsed(r.returnMs)}` : ""}${r.calledBackBy ? ` by ${r.calledBackBy}` : ""}` : r.doneBy === "customer" ? "They called us again" : r.doneBy === "hand" ? `Done by hand${r.handDone?.note ? `: ${r.handDone.note}` : ""}` : "Not called back yet";
+      put(`cb:${r.doneBy ?? "open"}`, { callId: r.callId, detail: `${r.type} · ${how}` });
     }
     for (const r of us) {
       if (r.returnMs === null) continue;
@@ -140,7 +140,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     }
     for (const r of customer) {
       const ms = (r.calledBackAt ?? r.at) - r.at;
-      for (const b of SPEED_BUCKETS) put(`customer-speed:${b.id}`, { callId: r.callId, counted: b.test(ms), detail: `Called us again after ${fmtElapsed(ms)}` });
+      for (const b of SPEED_BUCKETS) put(`customer-speed:${b.id}`, { callId: r.callId, counted: b.test(ms), detail: `Called again after ${fmtElapsed(ms)}` });
     }
   }
   const bins = timeBins(from, to);
@@ -155,7 +155,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     const booked = inBucket.filter((r) => {
       const c = callsById.get(r.callId);
       const yes = c ? bookedWithin(c) : false;
-      put(`speed-booking:${b.id}`, { callId: r.callId, counted: yes, detail: `Called back after ${fmtElapsed(r.returnMs ?? 0)}. ${yes ? "Booked within 3 days" : "No booking within 3 days"}` });
+      put(`speed-booking:${b.id}`, { callId: r.callId, counted: yes, detail: `Called back after ${fmtElapsed(r.returnMs ?? 0)} · ${yes ? "Booked" : "Not booked"}` });
       return yes;
     }).length;
     return { id: b.id, label: b.label, level: b.level, calls: inBucket.length, booked, rate: inBucket.length ? booked / inBucket.length : 0 };
@@ -188,7 +188,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     row.calls++;
     if (c.callType && LEAD_TYPES.has(c.callType)) row.leadCalls++;
     if (c.callType === "Booked") row.bookedCalls++;
-    put(`campaign:${k.key}:calls`, { callId: c.id, detail: c.campaignId ? "Campaign on the call" : k.key === "none" ? "No campaign on the call or its number" : "Campaign of the number dialed" });
+    put(`campaign:${k.key}:calls`, { callId: c.id, detail: c.campaignId ? "Campaign on call" : k.key === "none" ? "No campaign" : "By number dialed" });
     if (c.callType && LEAD_TYPES.has(c.callType)) put(`campaign:${k.key}:conversion`, { callId: c.id, counted: c.callType === "Booked" });
     put("calls-in", { callId: c.id });
     if (c.callType === "Booked") put("booked-calls", { callId: c.id });
@@ -248,7 +248,7 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
 
   if (proof) {
     for (const l of leads) {
-      const ref = { callId: l.callId, jobId: l.job?.id, detail: `${l.outcome === "Answered" ? "Answered" : `Call back: ${l.outcome}`}${l.job ? `. Job #${l.job.number} ${l.jobLink === "call" ? "booked on this call" : "for this customer within 3 days"}` : ""}` };
+      const ref = { callId: l.callId, jobId: l.job?.id, detail: `${l.outcome === "Answered" ? "Answered" : `Call back: ${l.outcome}`}${l.job ? ` · Job #${l.job.number} ${l.jobLink === "call" ? "on this call" : "within 3 days"}` : ""}` };
       put("funnel:leads", ref);
       put("funnel:reached", { ...ref, counted: l.outcome !== "Still open" });
       put("funnel:jobs", { ...ref, counted: !!l.job });

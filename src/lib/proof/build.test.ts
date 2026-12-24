@@ -64,6 +64,14 @@ describe("proof lists add up to the number on the page", () => {
     expect(proof("cb:open").shown).toBe(fmtInt(stats.outcomes.open));
   });
 
+  it("money lists only the jobs that add to the total", () => {
+    for (const k of ["invoiced", "paid", "campaign:7:invoiced", "campaign:7:paid", "funnel:money", "funnel:paid"]) {
+      const field = k.endsWith("paid") ? "paid" : "invoiced";
+      expect(proof(k).records.every((r) => r[field] !== null && r[field] !== 0)).toBe(true);
+    }
+    expect(proof("paid").records.length).toBeLessThanOrEqual(proof("invoiced").records.length);
+  });
+
   it("shares keep every record, marking the counted ones", () => {
     const team = proof("agents:team");
     const booked = stats.agents.reduce((s, a) => s + a.booked, 0);

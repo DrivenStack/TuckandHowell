@@ -113,7 +113,7 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
     for (const t of readTries(c.memo))
       if (t.outcome === "Declined" && inWeek(t.at)) {
         onFollowUp++;
-        proof?.("sc:followup", { callId: c.id, at: t.at, detail: `Try ${t.n} ticked Declined by ${t.by}${t.note ? `: ${t.note}` : ""}` });
+        proof?.("sc:followup", { callId: c.id, at: t.at, detail: `Try ${t.n} declined · ${t.by}${t.note ? ` · ${t.note}` : ""}` });
       }
 
   // The latest cancel log per job says why it was canceled
@@ -135,7 +135,7 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
   if (proof) {
     for (const r of missedRows) {
       const how = r.done ? (r.doneBy === "us" ? `Called back${r.returnMs !== null ? ` after ${fmtElapsed(r.returnMs)}` : ""}` : r.doneBy === "customer" ? "They called us again" : "Marked done by hand") : "Still open";
-      const ref = { callId: r.callId, detail: `${r.type}. ${how}` };
+      const ref = { callId: r.callId, detail: `${r.type} · ${how}` };
       proof("sc:missed", ref);
       proof(`sc:missed:${r.type === "Abandoned" ? "abandoned" : "missed"}`, ref);
       if (!r.done) proof("sc:missed:open", ref);

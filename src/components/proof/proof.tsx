@@ -83,10 +83,10 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
     fetch(proofUrl(k, scope), { cache: "no-store" })
       .then(async (r) => {
         const body = (await r.json().catch(() => ({}))) as ProofResult & { error?: string };
-        if (!r.ok) throw new Error(body.error ?? "Could not load the records.");
+        if (!r.ok) throw new Error(body.error ?? "Could not load records.");
         if (alive) setData(body);
       })
-      .catch((e: unknown) => alive && setError(e instanceof TypeError ? "No connection. Check the internet and try again." : e instanceof Error ? e.message : "Could not load the records."));
+      .catch((e: unknown) => alive && setError(e instanceof TypeError ? "No connection. Try again." : e instanceof Error ? e.message : "Could not load records."));
     return () => {
       alive = false;
     };
@@ -97,16 +97,15 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="sm:max-w-[44rem]">
-        <div className="border-b border-line px-5 pt-5 pb-4 pr-16 sm:px-6">
-          <p className="flex items-center gap-1.5 text-caption font-semibold tracking-[0.08em] text-cool uppercase">
-            <BadgeCheck className="size-4" aria-hidden />
-            Proof from ServiceTitan
-          </p>
-          <SheetTitle className="mt-1">{data?.title ?? "Loading…"}</SheetTitle>
-          <SheetDescription>{data ? data.dates : "Getting the records from ServiceTitan."}</SheetDescription>
+        <div className="border-b border-line px-4 pt-4 pb-3 pr-14 sm:px-6 sm:pt-5">
+          <SheetTitle className="flex items-center gap-1.5">
+            <BadgeCheck className="size-5 shrink-0 text-cool" aria-hidden />
+            {data?.title ?? "Loading…"}
+          </SheetTitle>
+          <SheetDescription>{data ? data.dates : "From ServiceTitan"}</SheetDescription>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {error ? (
             <p className="flex items-start gap-2 rounded-[12px] border border-alarm/40 bg-alarm-tint/40 p-4 text-small" role="alert">
               <CircleAlert className="mt-0.5 size-4 shrink-0 text-alarm" aria-hidden />
@@ -115,32 +114,21 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
           ) : !data ? (
             <p className="flex items-center gap-2 text-small text-muted-foreground" role="status">
               <RefreshCw className="size-4 animate-spin" aria-hidden />
-              Loading the records behind this number…
+              Loading records…
             </p>
           ) : (
-            <div className="grid gap-6">
+            <div className="grid gap-5">
               <Match data={data} shown={shown} of={of} />
 
-              <section aria-labelledby="proof-rule">
-                <h3 id="proof-rule" className="text-small font-semibold">
-                  How it is counted
-                </h3>
-                <p className="mt-1 text-small text-muted-foreground">{data.rule}</p>
-              </section>
-
-              <section aria-labelledby="proof-check">
-                <h3 id="proof-check" className="text-small font-semibold">
-                  Check it in ServiceTitan
-                </h3>
-                <ol className="mt-1 list-decimal space-y-1 pl-5 text-small text-muted-foreground">
-                  {data.check.map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ol>
-              </section>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-small">
+                <dt className="font-semibold">Rule</dt>
+                <dd className="text-muted-foreground">{data.rule}</dd>
+                <dt className="font-semibold">Check</dt>
+                <dd className="text-muted-foreground">ServiceTitan → {data.check.join(" → ")}</dd>
+              </dl>
 
               <section aria-labelledby="proof-records">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="proof-records" className="text-small font-semibold">
                     {data.kind === "job" ? "Jobs" : "Calls"} ({fmtInt(records.length)})
                   </h3>
@@ -148,8 +136,8 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
                     {data.share ? (
                       <div className="flex rounded-[10px] border border-line-strong p-0.5" role="radiogroup" aria-label="Which records">
                         {[
-                          { v: true, label: `${data.share.countedLabel} (${fmtInt(data.share.counted)})` },
-                          { v: false, label: `All (${fmtInt(data.share.total)})` },
+                          { v: true, label: `${data.share.countedLabel} ${fmtInt(data.share.counted)}` },
+                          { v: false, label: `All ${fmtInt(data.share.total)}` },
                         ].map((o) => (
                           <button
                             key={String(o.v)}
@@ -171,9 +159,9 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
                   </div>
                 </div>
                 {records.length === 0 ? (
-                  <p className="mt-3 text-small text-muted-foreground">No records: the number is zero.</p>
+                  <p className="mt-3 text-small text-muted-foreground">No records (zero).</p>
                 ) : (
-                  <ul className="mt-3 divide-y divide-line rounded-[12px] border border-line">
+                  <ul className="mt-2 divide-y divide-line rounded-[12px] border border-line">
                     {records.slice(0, limit).map((r, i) => (
                       <RecordItem key={`${r.callId ?? ""}-${r.jobId ?? ""}-${i}`} r={r} share={!!data.share} />
                     ))}
@@ -181,11 +169,11 @@ function ProofSheet({ k, scope, shown, of, onClose }: { k: string; scope: ProofS
                 )}
                 {records.length > limit ? (
                   <button type="button" onClick={() => setLimit(limit + PAGE)} className="mt-3 inline-flex h-10 items-center rounded-[10px] border border-line-strong px-3 text-small font-medium hover:bg-subtle">
-                    Show {fmtInt(Math.min(PAGE, records.length - limit))} more
+                    {fmtInt(Math.min(PAGE, records.length - limit))} more
                   </button>
                 ) : null}
               </section>
-              <p className="text-caption text-muted-foreground">Read from ServiceTitan {fmtTime(data.syncedAt)}. Times are Eastern.</p>
+              <p className="text-caption text-muted-foreground">Synced {fmtTime(data.syncedAt)} · Eastern time</p>
             </div>
           )}
         </div>
@@ -200,23 +188,23 @@ function Match({ data, shown, of }: { data: ProofResult; shown: string; of?: "to
   const fromRecords = data.share && !shown.endsWith("%") && !shown.startsWith("$") ? fmtInt(of === "total" ? data.share.total : data.share.counted) : data.shown;
   const same = fromRecords === shown;
   return (
-    <div className={cn("rounded-[12px] border p-4", same ? "border-success/40 bg-success/[0.06]" : "border-warm/50 bg-warm-tint/40")}>
+    <div className={cn("rounded-[12px] border p-3 sm:p-4", same ? "border-success/40 bg-success/[0.06]" : "border-warm/50 bg-warm-tint/40")}>
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <p className="text-caption text-muted-foreground">On the page</p>
-          <p className="num mt-0.5 text-[1.5rem] leading-tight font-semibold">{shown}</p>
+          <p className="text-caption text-muted-foreground">On page</p>
+          <p className="num mt-0.5 text-[1.25rem] leading-tight font-semibold sm:text-[1.5rem]">{shown}</p>
         </div>
         <div>
-          <p className="text-caption text-muted-foreground">From the records below</p>
-          <p className="num mt-0.5 text-[1.5rem] leading-tight font-semibold">{fromRecords}</p>
+          <p className="text-caption text-muted-foreground">From records</p>
+          <p className="num mt-0.5 text-[1.25rem] leading-tight font-semibold sm:text-[1.5rem]">{fromRecords}</p>
         </div>
       </div>
-      <p className="mt-3 flex items-start gap-1.5 text-small">
+      <p className="mt-2 flex items-start gap-1.5 text-small">
         {same ? <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-warm-text" aria-hidden />}
         <span>
-          {same ? "They match." : "They differ: ServiceTitan changed since the page loaded. Reload the page to see the latest number."}
-          {data.share ? ` ${fmtInt(data.share.counted)} ${data.share.countedLabel.toLowerCase()} of ${fmtInt(data.share.total)} ${data.share.totalLabel.toLowerCase()}.` : ""}
-          {data.money ? ` ${fmtUsd(data.money.invoiced)} invoiced, ${fmtUsd(data.money.paid)} paid, across ${fmtInt(data.records.length)} jobs.` : ""}
+          {same ? "Match" : "Changed since load. Reload the page."}
+          {data.share ? ` · ${fmtInt(data.share.counted)} of ${fmtInt(data.share.total)}` : ""}
+          {data.money ? ` · ${fmtInt(data.records.length)} jobs` : ""}
         </span>
       </p>
     </div>
@@ -225,19 +213,19 @@ function Match({ data, shown, of }: { data: ProofResult; shown: string; of?: "to
 
 function RecordItem({ r, share }: { r: ProofRecord; share: boolean }) {
   return (
-    <li className="min-w-0 px-4 py-3">
+    <li className="min-w-0 px-3 py-2.5 sm:px-4 sm:py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="min-w-0 text-small">
           <span className="font-medium">{r.customer}</span>
           {r.phone ? <span className="num text-muted-foreground"> · {r.phone}</span> : null}
         </p>
         <p className="num shrink-0 text-caption text-muted-foreground">
-          {fmt(r.at, "MMM d, yyyy")} {fmtTime(r.at)}
+          {fmt(r.at, "MMM d")} {fmtTime(r.at)}
         </p>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption">
-        {share ? <Chip className={r.counted ? "bg-success/10 text-success" : "bg-subtle text-muted-foreground"}>{r.counted ? "Counted" : "Not counted"}</Chip> : null}
-        {r.callId ? <CopyChip label="Call ID" value={String(r.callId)} /> : null}
+      <div className="mt-1 flex flex-wrap items-center gap-1 text-caption">
+        {share ? <Chip className={r.counted ? "bg-success/10 text-success" : "bg-subtle text-muted-foreground"}>{r.counted ? "✓ Counted" : "Not counted"}</Chip> : null}
+        {r.callId ? <CopyChip label="Call" value={String(r.callId)} /> : null}
         {r.jobId ? (
           <a href={stJobUrl(r.jobId)} target="_blank" rel="noreferrer" className="inline-flex h-6 items-center gap-1 rounded-full bg-cool-tint px-2 font-medium text-cool hover:underline">
             Job #{r.jobNumber ?? r.jobId}
@@ -252,17 +240,17 @@ function RecordItem({ r, share }: { r: ProofRecord; share: boolean }) {
             <span className="sr-only">(opens ServiceTitan)</span>
           </a>
         ) : null}
-        {r.callType ? <Chip>Type: {r.callType}</Chip> : null}
-        {r.agent ? <Chip>Agent: {r.agent}</Chip> : null}
-        {r.jobStatus ? <Chip>Job: {r.jobStatus}</Chip> : null}
+        {r.callType ? <Chip>{r.callType}</Chip> : null}
+        {r.agent ? <Chip>{r.agent}</Chip> : null}
+        {r.jobStatus ? <Chip>Job {r.jobStatus.toLowerCase()}</Chip> : null}
       </div>
-      {r.detail ? <p className="mt-1.5 text-caption text-muted-foreground">{r.detail}</p> : null}
+      {r.detail ? <p className="mt-1 text-caption text-muted-foreground">{r.detail}</p> : null}
       {r.invoiced !== null ? (
-        <p className="num mt-1.5 text-caption">
+        <p className="num mt-1 text-caption">
           <span className="font-medium">{fmtUsd(r.invoiced)}</span> invoiced · <span className="font-medium">{fmtUsd(r.paid ?? 0)}</span> paid
           {r.invoiceIds.map((id) => (
             <a key={id} href={stInvoiceUrl(id)} target="_blank" rel="noreferrer" className="ml-2 text-cool hover:underline">
-              Invoice {id}
+              #{id}
               <span className="sr-only"> (opens ServiceTitan)</span>
             </a>
           ))}

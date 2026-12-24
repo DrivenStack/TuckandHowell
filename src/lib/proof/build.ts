@@ -30,124 +30,86 @@ interface Describe {
   median?: boolean;
 }
 
-const CALLS_CHECK = (dates: string, filter: string) => [
-  `In ServiceTitan, open Calls and set the dates to ${dates} (Eastern time).`,
-  filter,
-  "Every call listed here has its ServiceTitan Call ID: search for any one to see its type, agent and time.",
-];
-const JOBS_CHECK = (dates: string, filter: string) => [
-  `In ServiceTitan, open a job report and filter jobs created ${dates} (Eastern time).`,
-  filter,
-  "Every job listed here has its job number and a link that opens it in ServiceTitan.",
-];
+/** Two short steps: where to look in ServiceTitan (same dates as the title), then what to filter */
+const CALLS_CHECK = (_dates: string, filter: string) => ["Calls", filter];
+const JOBS_CHECK = (_dates: string, filter: string) => ["Jobs report (date created)", filter];
 
-const SPEED_LABEL: Record<string, string> = { "5m": "within 5 minutes", "15m": "5 to 15 minutes", "1h": "15 to 60 minutes", "4h": "1 to 4 hours", slow: "more than 4 hours" };
-const HOT_LABEL: Record<string, string> = { total: "All hot leads", hot: "Still hot", booked: "Booked (won back)", done: "Done (3 tries or declined)", lost: "Lost", notCalled: "Not called back yet" };
+const SPEED_LABEL: Record<string, string> = { "5m": "in 5 min", "15m": "in 5–15 min", "1h": "in 15–60 min", "4h": "in 1–4 hrs", slow: "after 4+ hrs" };
+const HOT_LABEL: Record<string, string> = { total: "All", hot: "Still hot", booked: "Booked", done: "Done", lost: "Lost", notCalled: "Not called yet" };
 
 function describe(key: string, dates: string, campaignName: (k: string) => string): Describe | null {
   // base:a:b, where b may itself hold colons (a reason or a name)
   const [base, a, ...rest] = key.split(":");
   const b = rest.join(":");
-  const inboundCalls = (filter: string) => CALLS_CHECK(dates, filter);
+  const calls = (filter: string) => CALLS_CHECK(dates, filter);
+  const jobs = (filter: string) => JOBS_CHECK(dates, filter);
+  const lead = "Booked or Unbooked";
   switch (base) {
     case "calls-in":
-      return { title: "Calls in", kind: "call", rule: "Every inbound call in these dates, whatever it was about, answered or not.", check: inboundCalls("Filter Direction: Inbound. The count should match.") };
+      return { title: "Calls in", kind: "call", rule: "All inbound calls, answered or not.", check: calls("Filter: Inbound") };
     case "booked-calls":
-      return { title: "Booked calls", kind: "call", rule: "Inbound calls in these dates that the CSR typed Booked in ServiceTitan.", check: inboundCalls("Filter Direction: Inbound and Call type: Booked. The count should match.") };
+      return { title: "Booked calls", kind: "call", rule: "Inbound calls typed Booked.", check: calls("Filter: Inbound + Booked") };
     case "jobs-created":
+      return { title: "Jobs created", kind: "job", rule: "All jobs created in these dates.", check: jobs("Count all jobs") };
     case "invoiced":
+      return { title: "Invoiced", kind: "job", money: "invoiced", rule: "Invoice totals of these jobs.", check: jobs("Add up invoice totals") };
     case "paid":
-      return {
-        title: base === "jobs-created" ? "Jobs created" : base === "invoiced" ? "Invoiced" : "Paid",
-        kind: "job",
-        money: base === "invoiced" ? "invoiced" : base === "paid" ? "paid" : undefined,
-        rule:
-          base === "jobs-created"
-            ? "Every job created in these dates, from calls, the web or the office."
-            : base === "invoiced"
-              ? "The invoice totals of the jobs created in these dates, added up."
-              : "For the jobs created in these dates: invoice total minus the balance still owed, added up.",
-        check: JOBS_CHECK(dates, base === "jobs-created" ? "The count should match." : "Add up the invoice totals (and balances) of these jobs; each job lists its invoices."),
-      };
+      return { title: "Paid", kind: "job", money: "paid", rule: "Invoice totals minus balance owed.", check: jobs("Add up totals minus balances") };
     case "cb": {
       const what = { us: "We called back", customer: "They called us", hand: "Done by hand", open: "Still open" }[a] ?? a;
-      return {
-        title: a === "open" ? "Open call backs" : `Call backs: ${what}`,
-        kind: "call",
-        rule: "Inbound calls nobody answered (Abandoned or missed), and calls Broccoli AI tagged Callback, in these dates. Calls typed Not a lead are left out. Open: nobody called the number back within 3 days, the caller has not reached a CSR since, and nobody marked it done.",
-        check: inboundCalls("Filter Direction: Inbound with no agent (missed and abandoned calls). For each one listed, check the calls to and from the same number after it."),
-      };
+      return { title: a === "open" ? "Open call backs" : `Call backs: ${what}`, kind: "call", rule: "Missed calls and AI Callback tags. Open = no call back in 3 days.", check: calls("Filter: Inbound, no agent") };
     }
     case "us-median":
-      return { title: "Usual wait for our call back", kind: "call", median: true, rule: "The middle wait of all our call backs in these dates: half waited less, half waited more. Wait is counted from the missed call (from 7 am for calls overnight) to our first outbound call to that number.", check: inboundCalls("For each missed call listed, find the first outbound call to the same number after it.") };
+      return { title: "Usual wait for call back", kind: "call", median: true, rule: "Middle wait from missed call to our first call back (overnight counts from 7 am).", check: calls("Find our first call to each number") };
     case "us-speed":
     case "customer-speed":
       return {
-        title: base === "us-speed" ? `Called back ${SPEED_LABEL[a] ?? a}` : `They called us again ${SPEED_LABEL[a] ?? a}`,
+        title: base === "us-speed" ? `Called back ${SPEED_LABEL[a] ?? a}` : `Called us again ${SPEED_LABEL[a] ?? a}`,
         kind: "call",
-        share: ["In this time", base === "us-speed" ? "All our call backs" : "All who called us again"],
-        rule: base === "us-speed" ? "Of the call backs we made, the share where the caller waited this long (from 7 am for calls overnight)." : "Of the callers who called us again and reached a CSR, the share who did so this long after the missed call.",
-        check: inboundCalls("For each missed call listed, the wait is the time to the next call with the same number."),
+        share: ["In time", "All"],
+        rule: base === "us-speed" ? "Share of our call backs made in this time." : "Share of callers who called us again in this time.",
+        check: calls("Wait = time to next call from that number"),
       };
     case "speed-booking":
-      return {
-        title: `Booked after a call back ${SPEED_LABEL[a] ?? a}`,
-        kind: "call",
-        share: ["Booked within 3 days", "Call backs in this time"],
-        rule: "Our call backs made this long after the missed call. Booked: the customer got a job, or a call with their number was typed Booked, within 3 days of the missed call.",
-        check: inboundCalls("For each missed call listed, look for a job for the customer, or a Booked call from the same number, in the 3 days after it."),
-      };
+      return { title: `Booked, called back ${SPEED_LABEL[a] ?? a}`, kind: "call", share: ["Booked", "Call backs"], rule: "Booked = a job or Booked call within 3 days.", check: calls("Look for a job or Booked call within 3 days") };
     case "agent":
     case "agents":
       return {
         title: base === "agents" ? "Team booking rate" : `Booking rate: ${a}`,
         kind: "call",
-        share: ["Booked", "Callers who wanted work"],
-        rule: `Inbound calls ${base === "agents" ? "the team" : a} picked up that were typed Booked or Unbooked (the caller wanted work). The rate is Booked ÷ those calls. Other calls do not count.`,
-        check: inboundCalls(`Filter Direction: Inbound${base === "agents" ? "" : `, Agent: ${a}`}, and Call type Booked or Unbooked. Count the Booked ones.`),
+        share: ["Booked", "Leads"],
+        rule: `Booked ÷ (Booked + Unbooked) calls picked up.`,
+        check: calls(`Filter: Inbound${base === "agents" ? "" : `, Agent ${a}`}, ${lead}`),
       };
     case "campaign": {
       const name = campaignName(a);
-      if (b === "jobs") return { title: `Jobs created: ${name}`, kind: "job", rule: `Jobs created in these dates with the campaign ${name} on them.`, check: JOBS_CHECK(dates, `Filter Campaign: ${name}. The count should match.`) };
-      if (b === "invoiced" || b === "paid")
-        return { title: `${b === "paid" ? "Paid" : "Invoiced"}: ${name}`, kind: "job", money: b, rule: `The invoice totals${b === "paid" ? " minus balances still owed" : ""} of the jobs created in these dates with the campaign ${name}, added up.`, check: JOBS_CHECK(dates, `Filter Campaign: ${name}, then add up their invoices.`) };
-      if (b === "conversion") return { title: `Conversion: ${name}`, kind: "call", share: ["Booked", "Lead calls"], rule: `Inbound calls for ${name} typed Booked or Unbooked; conversion is Booked ÷ those calls.`, check: inboundCalls(`Filter Direction: Inbound, Campaign: ${name}, and Call type Booked or Unbooked.`) };
-      return { title: `Calls: ${name}`, kind: "call", rule: `Inbound calls with the campaign ${name}: the campaign ServiceTitan put on the call, or else the campaign whose tracking number was dialed.`, check: inboundCalls(`Filter Direction: Inbound and Campaign: ${name}. Calls with no campaign on them were matched by the number dialed.`) };
+      if (b === "jobs") return { title: `Jobs: ${name}`, kind: "job", rule: `Jobs with campaign ${name}.`, check: jobs(`Filter: Campaign ${name}`) };
+      if (b === "invoiced" || b === "paid") return { title: `${b === "paid" ? "Paid" : "Invoiced"}: ${name}`, kind: "job", money: b, rule: `Invoice totals${b === "paid" ? " minus balance" : ""} of ${name} jobs.`, check: jobs(`Filter: Campaign ${name}, add invoices`) };
+      if (b === "conversion") return { title: `Conversion: ${name}`, kind: "call", share: ["Booked", "Leads"], rule: `Booked ÷ (Booked + Unbooked) calls.`, check: calls(`Filter: Inbound, ${name}, ${lead}`) };
+      return { title: `Calls: ${name}`, kind: "call", rule: "Campaign on the call, or of the number dialed.", check: calls(`Filter: Inbound, Campaign ${name}`) };
     }
     case "funnel": {
       if (a === "money" || a === "paid")
-        return { title: a === "paid" ? "Paid from these leads" : "Invoiced from these leads", kind: "call", money: a === "paid" ? "paid" : "invoiced", rule: "The invoice totals (for paid: minus what is still owed) of the jobs linked to the leads in these dates. A lead's job is the job booked on the call, or else the first job for the same customer within 3 days after it.", check: inboundCalls("For each lead listed, open its job and add up its invoices.") };
-      const t = { leads: "Leads", reached: "Leads we talked to", jobs: "Leads with a job booked", invoiced: "Leads with an invoice" }[a] ?? a;
-      return {
-        title: t,
-        kind: "call",
-        share: a === "leads" ? undefined : [t, "All leads"],
-        rule: "A lead is an inbound call typed Booked or Unbooked, or a call we owed a call back. Its job is the job booked on that call, or else the first job for the same customer within 3 days after it (each job counts once).",
-        check: inboundCalls("Filter Direction: Inbound and Call type Booked or Unbooked; add the missed calls from the Callbacks page."),
-      };
+        return { title: a === "paid" ? "Paid from leads" : "Invoiced from leads", kind: "call", money: a === "paid" ? "paid" : "invoiced", rule: `Invoices${a === "paid" ? " minus balance" : ""} of jobs from these leads.`, check: calls("Open each lead's job, add invoices") };
+      const t = { leads: "Leads", reached: "Leads reached", jobs: "Leads booked", invoiced: "Leads invoiced" }[a] ?? a;
+      return { title: t, kind: "call", share: a === "leads" ? undefined : [t, "Leads"], rule: "Lead = Booked/Unbooked or missed call. Job = on the call or within 3 days.", check: calls(`Filter: Inbound, ${lead}, plus missed calls`) };
     }
     case "hot":
-      return {
-        title: `Hot leads: ${HOT_LABEL[a] ?? a}`,
-        kind: "call",
-        share: a === "total" || a === "notCalled" ? undefined : [HOT_LABEL[a] ?? a, "All hot leads"],
-        rule: "Inbound calls a CSR or Broccoli AI picked up that were typed Unbooked (not Wrong Number or Don't Provide Service Needed). Booked: a job for the customer, or a Booked call from the number, after it. Lost: not booked within 7 days. Done: 3 tries ticked, or the customer declined.",
-        check: inboundCalls("Filter Direction: Inbound and Call type: Unbooked."),
-      };
+      return { title: `Hot leads: ${HOT_LABEL[a] ?? a}`, kind: "call", share: a === "total" || a === "notCalled" ? undefined : [HOT_LABEL[a] ?? a, "All"], rule: "Unbooked calls picked up. Lost = no booking in 7 days. Done = 3 tries or declined.", check: calls("Filter: Inbound + Unbooked") };
     case "sc": {
-      if (a === "missed" || a?.startsWith("missed"))
+      if (a === "missed")
         return {
-          title: { missed: "Missed calls", "missed:abandoned": "Abandoned calls", "missed:missed": "Missed calls (nobody answered)", "missed:open": "Missed calls still open", "missed:median": "Usual wait for our call back" }[[a, b].filter(Boolean).join(":")] ?? "Missed calls",
+          title: { "": "Missed calls", abandoned: "Abandoned calls", missed: "Missed (no answer)", open: "Missed, still open", median: "Usual wait for call back" }[b] ?? "Missed calls",
           kind: "call",
           median: b === "median",
-          rule: "Inbound calls this week nobody picked up: typed Abandoned (the caller hung up first) or no agent on the call. Calls typed Not a lead are left out. Still open: nobody has called the number back.",
-          check: inboundCalls("Filter Direction: Inbound, with no agent on the call (and Call type Abandoned for abandoned)."),
+          rule: "Inbound calls nobody picked up.",
+          check: calls("Filter: Inbound, no agent"),
         };
-      if (a === "declined") return { title: "Declined calls", kind: "call", share: ["Unbooked", "Lead calls (Booked + Unbooked)"], rule: "Inbound calls this week typed Unbooked: the caller asked about work and did not book. The share is out of all lead calls (Booked + Unbooked).", check: inboundCalls("Filter Direction: Inbound and Call type Booked or Unbooked. Count the Unbooked ones.") };
-      if (a === "declined-reason") return { title: `Declined: ${b}`, kind: "call", rule: `Unbooked inbound calls this week with the call reason ${b}.`, check: inboundCalls(`Filter Direction: Inbound, Call type Unbooked, Reason: ${b}.`) };
-      if (a === "followup") return { title: "Declined on a follow-up try", kind: "call", rule: "Hot lead tries ticked Declined this week on the Hot leads page. Each one is saved as a line in the call's memo in ServiceTitan.", check: inboundCalls("Open each call listed and read its memo: the Hot lead try line shows who ticked it and when.") };
-      if (a === "cancel") return { title: "Cancellation rate", kind: "job", share: ["Canceled", "Jobs created this week"], rule: "Jobs created this week, and how many are now Canceled. Jobs canceled later still count against the week they were booked in.", check: JOBS_CHECK(dates, "Count the ones with status Canceled.") };
-      if (a === "cancel-reason") return { title: `Canceled: ${b}`, kind: "job", rule: `Jobs created this week that are now Canceled, with the cancel reason ${b}.`, check: JOBS_CHECK(dates, `Status Canceled; open each job to see its cancel reason.`) };
+      if (a === "declined") return { title: "Declined calls", kind: "call", share: ["Unbooked", "Leads"], rule: `Unbooked ÷ (Booked + Unbooked).`, check: calls(`Filter: Inbound, ${lead}`) };
+      if (a === "declined-reason") return { title: `Declined: ${b}`, kind: "call", rule: `Unbooked calls with reason ${b}.`, check: calls(`Filter: Unbooked, Reason ${b}`) };
+      if (a === "followup") return { title: "Declined on follow-up", kind: "call", rule: "Hot lead tries ticked Declined.", check: calls("Open the call and read its memo") };
+      if (a === "cancel") return { title: "Cancellation rate", kind: "job", share: ["Canceled", "Jobs"], rule: "Jobs created this week now Canceled.", check: jobs("Count status Canceled") };
+      if (a === "cancel-reason") return { title: `Canceled: ${b}`, kind: "job", rule: `Canceled jobs with reason ${b}.`, check: jobs("Open each job to see its reason") };
       return null;
     }
     default:
@@ -170,7 +132,7 @@ interface Data {
 export function buildProof(key: string, scope: ProofScope, d: Data): ProofResult | null {
   const from = scope.page === "stats" ? scope.from : scope.week;
   const to = scope.page === "stats" ? scope.to : Math.min(nyAddDays(scope.week, 7), d.now) - 1;
-  const dates = `${fmt(from, "MMM d, yyyy")} to ${fmt(to, "MMM d, yyyy")}`;
+  const dates = `${fmt(from, "MMM d")} – ${fmt(to, "MMM d, yyyy")}`;
   const campaignName = (k: string) => (k === "none" ? "No campaign" : (d.campaigns.find((c) => String(c.id) === k)?.name ?? d.calls.find((c) => String(c.campaignId) === k)?.campaignName ?? `Campaign ${k}`));
   const info = describe(key, dates, campaignName);
   if (!info) return null;
@@ -228,6 +190,11 @@ export function buildProof(key: string, scope: ProofScope, d: Data): ProofResult
     };
   });
   records.sort((x, y) => Number(y.counted) - Number(x.counted) || y.at - x.at);
+  // Money: only the jobs that add to the total (a $0 job does not change it)
+  if (info.money) {
+    const field = info.money;
+    for (let i = records.length - 1; i >= 0; i--) if (!records[i][field]) records.splice(i, 1);
+  }
 
   /* ---------- The number, worked out again from the list ---------- */
   const counted = records.filter((r) => r.counted).length;
@@ -267,9 +234,9 @@ function hotCounts(r: HotLeadRow, status: string): boolean {
 
 function hotDetail(r: HotLeadRow): string {
   const parts: string[] = [r.status];
-  if (r.bookedVia) parts.push(`booked via ${r.bookedVia}`);
-  if (r.tries.length) parts.push(`${r.tries.length} ${r.tries.length === 1 ? "try" : "tries"} ticked`);
-  if (r.followUps) parts.push(`${r.followUps} follow-up ${r.followUps === 1 ? "call" : "calls"}`);
-  if (r.reason) parts.push(`reason: ${r.reason}`);
-  return parts.join(", ");
+  if (r.bookedVia) parts.push(`via ${r.bookedVia}`);
+  if (r.tries.length) parts.push(`${r.tries.length} ${r.tries.length === 1 ? "try" : "tries"}`);
+  if (r.followUps) parts.push(`${r.followUps} follow-up`);
+  if (r.reason) parts.push(r.reason);
+  return parts.join(" · ");
 }
