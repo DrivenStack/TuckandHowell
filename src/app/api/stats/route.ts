@@ -8,6 +8,8 @@ import { BOOKING_WINDOW_MS, computeStats } from "@/lib/stats/compute";
 
 /** Longest range one request may ask for */
 const MAX_RANGE_MS = 62 * 24 * 3_600_000;
+/** The date picker goes 60 days back; older starts are refused, so one request cannot pull years of calls */
+const OLDEST_MS = 63 * 24 * 3_600_000;
 
 /**
  * GET /api/stats?from=<ms>&to=<ms>
@@ -28,6 +30,9 @@ export async function GET(request: NextRequest) {
   }
   if (to - from > MAX_RANGE_MS) {
     return NextResponse.json({ error: "Pick a range of 62 days or less." }, { status: 400 });
+  }
+  if (from < now - OLDEST_MS) {
+    return NextResponse.json({ error: "Pick dates in the last 60 days." }, { status: 400 });
   }
   try {
     const [{ calls, syncedAt }, business] = await Promise.all([

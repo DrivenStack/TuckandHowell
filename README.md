@@ -41,25 +41,34 @@ npm run build      # production build
 
 ## Sign in
 
-Every page and the API need a signed-in user; anyone else lands on `/login`. There are two logins, kept in `.env`: **Admin** and **Super Admin**. The role is shown in the app: under the logo in the menu on a computer, and next to the logo at the top on a phone. The Super Admin also gets proof for every number (below).
+Every page and the API need a signed-in user; anyone else lands on `/login`. Logins and what each person can see live in **Supabase**:
+
+| Table | What it holds |
+|---|---|
+| `app_users` | each login: username, display name ("Checked by" on Progress), role, `is_active`, scrypt password hash (never the password) |
+| `roles` | superadmin (Super Admin), admin (Admin), team (DrivenStack), and any role you add |
+| `permissions` / `role_permissions` | what each role can open and do, e.g. `page.callbacks`, `proof.view`, `progress.edit` |
+| `user_permission_overrides` | give or take one permission for one person |
+| `login_attempts`, `audit_log` | wrong passwords (5 in 15 minutes pauses sign-in, across every server) and who changed what |
+
+The menu, the pages and the APIs all follow the permissions (`src/lib/auth/access.ts`; `src/proxy.ts` checks every request). Users and permissions are read at most once a minute, so a new user, a changed role or `is_active = false` takes effect within a minute with no code change or redeploy. Each person lands on their first page after signing in.
 
 ```
-app_login_username=...              # Admin
-app_login_password_hash=scrypt:...   # a hash, never the password itself
-app_superadmin_username=...         # Super Admin (optional)
-app_superadmin_password_hash=scrypt:...
-app_session_secret=...               # signs the session cookie
+SUPABASE_URL=https://<project id>.supabase.co   # the API address (Project Settings > API), not the dashboard link
+SUPABASE_SECRET_KEY=sb_secret_...              # the secret key: server only, never NEXT_PUBLIC_
+app_session_secret=...                         # signs the session cookie
 ```
 
-To set or change the login (prints the username and password once, writes only the hash):
+Logins (prints the password once; stores only the hash):
 
 ```bash
-node scripts/make-login.mjs <username>              # makes up a strong password
-node scripts/make-login.mjs <username> <password>   # or choose one (10+ characters)
-node scripts/make-login.mjs --super <username>      # the Super Admin login
+node scripts/users.mjs add <username> <role> ["Display name"]   # a new login, e.g. add sami admin "Sami"
+node scripts/users.mjs password <username>                     # a new password
+node scripts/users.mjs list                                     # everyone, with role and last sign-in
+node scripts/users.mjs import                                   # copy the .env logins into Supabase (done once)
 ```
 
-Restart the app afterwards. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). The role travels in the signed session cookie (`GET /api/me` returns it); sessions from before roles existed count as Admin. **Sign out** is in the header. After 5 wrong passwords from one address, sign-in pauses for 15 minutes. To sign everyone out, change `app_session_secret`. The code is in `src/proxy.ts` and `src/lib/auth/`.
+To switch a login off, set `is_active` to false in the Supabase Table Editor. Without the Supabase settings (or while `app_users` is empty) the app falls back to the three logins in `.env` (`app_login_*`, `app_superadmin_*`, `app_team_*`, made with `scripts/make-login.mjs`) and the same permissions built in. Sessions last 7 days (an httpOnly cookie, HTTPS-only when the site runs on HTTPS). To sign everyone out, change `app_session_secret`.
 
 ## Proof for every number (Super Admin)
 
@@ -71,6 +80,21 @@ Signed in as Super Admin, a small check-mark button sits next to each number and
 - a CSV of the list.
 
 The list comes from the same calculation as the page (`computeStats` and `scoreWeek` report each record they count), so it always adds up to the number. `GET /api/proof` answers the Super Admin only (403 for Admin), and reads only. Call back and hot lead lists also show each call's ServiceTitan Call ID (and in their CSV) to the Super Admin. ServiceTitan page links are in `src/lib/proof/links.ts`; the code is in `src/lib/proof/` and `src/components/proof/`.
+
+## Progress and Review
+
+**Progress** (`/progress`, Super Admin only) shows what DrivenStack is building on the platform, in plain English: what needs the owner (with **Mark as done**), each job as a row of stops with a van at the stop we are at now (tap a stop for its updates and a **Question or feedback?** box), what was finished lately, and gaps found in the data.
+
+**Review** (`/review`, DrivenStack login only) is where those lines are written and approved. Nothing reaches Progress until it is approved:
+
+- **Draft lines**: an update on a stop, a stop finished (approving it ticks the stop and lists it under Finished lately), something the owner needs to do, or a gap found. Edit a line, then **Approve** or **Leave out**. "Checked by" on Progress shows the approver's display name.
+- **Questions from the owner**: what the Super Admin sent from Progress; mark each answered (they see it on Progress).
+- **Jobs and stops**: add, rename, reorder or remove jobs and stops, set where each job sits (Building now, Planning, Later, Done), tick stops done.
+- **Live on Progress**: remove an approved item from the owner's page.
+
+The DrivenStack login sees only these two pages (the call center pages and their data are refused), the Admin sees neither, and the Super Admin cannot see Review (all set by permissions). The board is saved in the `progress_*` tables in Supabase. Reviewed drafts are kept with their status (approved or left out), and items taken off the page keep a `removed_at` date, so nothing is lost.
+
+Without Supabase the board is kept in memory and lost on restart (the Review page warns). Nothing is written to ServiceTitan. Code: `src/lib/progress/` (the rules are in `actions.ts`), `src/app/api/progress/`, `src/components/views/progress.tsx` and `review.tsx`.
 
 ## How live updates work
 

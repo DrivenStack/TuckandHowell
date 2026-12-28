@@ -3,6 +3,7 @@
  *
  *   node scripts/make-login.mjs <username> [password]            the Admin login
  *   node scripts/make-login.mjs --super <username> [password]    the Super Admin login
+ *   node scripts/make-login.mjs --team <username> [password]     the DrivenStack team login
  *
  * With no password, a strong one is made up. The password is printed once and never stored:
  * .env gets only its scrypt hash (same format as src/lib/auth/crypto.ts). A session secret is
@@ -13,11 +14,11 @@ import { randomBytes, randomInt, scryptSync } from "node:crypto";
 import fs from "node:fs";
 
 const args = process.argv.slice(2);
-const isSuper = args[0] === "--super";
-const [username, given] = isSuper ? args.slice(1) : args;
-const key = isSuper ? "app_superadmin" : "app_login";
+const flag = args[0] === "--super" ? "super" : args[0] === "--team" ? "team" : null;
+const [username, given] = flag ? args.slice(1) : args;
+const key = flag === "super" ? "app_superadmin" : flag === "team" ? "app_team" : "app_login";
 if (!username) {
-  console.error("Usage: node scripts/make-login.mjs [--super] <username> [password]");
+  console.error("Usage: node scripts/make-login.mjs [--super | --team] <username> [password]");
   process.exit(1);
 }
 
@@ -48,6 +49,6 @@ for (const [k, v] of Object.entries(values)) {
 }
 fs.writeFileSync(file, env);
 
-console.log(`${isSuper ? "Super Admin" : "Admin"} login saved in ${file}. Restart the app to use it.`);
+console.log(`${flag === "super" ? "Super Admin" : flag === "team" ? "DrivenStack team" : "Admin"} login saved in ${file}. Restart the app to use it.`);
 console.log(`  Username: ${values[`${key}_username`]}`);
 console.log(`  Password: ${password}`);

@@ -32,8 +32,9 @@ export function safeEqual(a: string, b: string): boolean {
 export interface Session {
   /** Username */
   u: string;
-  /** Role; sessions made before roles existed have none and are Admin */
-  r?: "superadmin" | "admin";
+  /** Role key (roles.key); sessions made before roles existed have none and are Admin.
+   *  Only a hint: access is checked against the current role in the database on every request. */
+  r?: string;
   /** Expires at (ms) */
   exp: number;
 }
@@ -52,7 +53,7 @@ export function readToken(token: string | undefined, secret: string, now = Date.
   if (!payload || !sig || !safeEqual(sig, sign(payload, secret))) return null;
   try {
     const s = JSON.parse(Buffer.from(payload, "base64url").toString()) as Session;
-    return typeof s.u === "string" && typeof s.exp === "number" && s.exp > now ? { u: s.u, exp: s.exp, r: s.r === "superadmin" ? "superadmin" : "admin" } : null;
+    return typeof s.u === "string" && typeof s.exp === "number" && s.exp > now ? { u: s.u, exp: s.exp, r: typeof s.r === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(s.r) ? s.r : "admin" } : null;
   } catch {
     return null;
   }

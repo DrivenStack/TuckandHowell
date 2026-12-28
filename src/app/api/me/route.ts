@@ -1,11 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { authConfig, ROLE_LABEL, SESSION_COOKIE } from "@/lib/auth/config";
+import { authConfig, SESSION_COOKIE } from "@/lib/auth/config";
 import { readToken } from "@/lib/auth/crypto";
+import { homeOf, userFor } from "@/lib/auth/access";
 
-/** GET /api/me: who is signed in and their role, for the header */
+/** GET /api/me: who is signed in, their role and what they can see, for the menu */
 export async function GET(request: NextRequest) {
-  const session = readToken(request.cookies.get(SESSION_COOKIE)?.value, authConfig().secret);
-  if (!session) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
-  const role = session.r ?? "admin";
-  return NextResponse.json({ username: session.u, role, roleLabel: ROLE_LABEL[role] }, { headers: { "Cache-Control": "no-store" } });
+  const user = await userFor(readToken(request.cookies.get(SESSION_COOKIE)?.value, authConfig().secret));
+  if (!user) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  return NextResponse.json(
+    { username: user.username, displayName: user.displayName, role: user.role, roleLabel: user.roleLabel, permissions: [...user.permissions], home: homeOf(user) },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
