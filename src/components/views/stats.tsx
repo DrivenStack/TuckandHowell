@@ -66,7 +66,7 @@ export function StatsView() {
             <CallbacksSection data={data} />
             <AgentsSection agents={data.agents} months={data.months} csvName={csv("team-performance")} />
             <HotLeadsSection data={data.hotLeads} />
-            <CampaignsSection rows={data.campaigns} csvName={csv("campaigns")} />
+            <CampaignsSection rows={data.campaigns} pending={data.campaignsPending} csvName={csv("campaigns")} />
             <LeadsSection funnel={data.funnel} leads={data.leads} csvName={csv("leads")} />
             <BookingSection rows={data.speedVsBooking} />
           </div>

@@ -8,6 +8,8 @@
 
 const TOKEN_URL = "https://auth.servicetitan.io/connect/token";
 const API_BASE = "https://api.servicetitan.io";
+/** How long one ServiceTitan call may take before it is given up (and retried, for reads) */
+const TIMEOUT_MS = 60_000;
 
 interface Token {
   value: string;
@@ -43,6 +45,9 @@ async function fetchToken(): Promise<Token> {
       client_secret: env("service_titan_secret"),
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  }).catch((e: unknown) => {
+    throw new ServiceTitanError(`ServiceTitan sign-in did not answer (${netReason(e)})`, 504);
   });
   if (!res.ok) throw new ServiceTitanError(`ServiceTitan sign-in failed (HTTP ${res.status})`, 502);
   const body = (await res.json()) as { access_token: string; expires_in: number };
@@ -68,21 +73,36 @@ async function token(): Promise<Token> {
   return g.__stToken;
 }
 
+/** A short reason for a fetch that failed without an answer */
+function netReason(e: unknown): string {
+  const name = e instanceof Error ? e.name : "";
+  return name === "TimeoutError" || name === "AbortError" ? "timed out" : "network error";
+}
+
 async function request(path: string, params: Record<string, string | number>, put?: unknown): Promise<Response> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const t = await token();
     const url = new URL(`${API_BASE}/${path.replace("{tenant}", t.tenant)}`);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    const res = await fetch(url, {
-      method: put === undefined ? "GET" : "PUT",
-      headers: {
-        Authorization: `Bearer ${t.value}`,
-        "ST-App-Key": env("service_titan_app_key"),
-        ...(put === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: put === undefined ? undefined : JSON.stringify(put),
-      cache: "no-store",
-    });
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: put === undefined ? "GET" : "PUT",
+        headers: {
+          Authorization: `Bearer ${t.value}`,
+          "ST-App-Key": env("service_titan_app_key"),
+          ...(put === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: put === undefined ? undefined : JSON.stringify(put),
+        cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      // A write may have gone through before the answer was lost: never send it twice
+      if (put !== undefined || attempt === 2) throw new ServiceTitanError(`ServiceTitan did not answer (${netReason(e)})`, 504);
+      console.warn(`ServiceTitan ${path.split("/")[0]}: ${netReason(e)}, trying again`);
+      continue;
+    }
     if (res.status === 401) {
       g.__stToken = undefined; // token expired early, sign in again
       continue;
@@ -99,7 +119,12 @@ async function request(path: string, params: Record<string, string | number>, pu
 
 /** GET a tenant-scoped ServiceTitan path, e.g. "telecom/v3/tenant/{tenant}/calls". */
 export async function stGet<T>(path: string, params: Record<string, string | number>): Promise<T> {
-  return (await (await request(path, params)).json()) as T;
+  const res = await request(path, params);
+  try {
+    return (await res.json()) as T;
+  } catch (e) {
+    throw new ServiceTitanError(`ServiceTitan answer was cut off (${netReason(e)})`, 504);
+  }
 }
 
 /** PUT to a tenant-scoped ServiceTitan path. The only write in the app: see markCallback in calls.ts. */

@@ -7,6 +7,7 @@
  * added or changed since. Campaigns and cancel reasons change rarely and are reloaded every few hours.
  * All reads only; nothing is written to ServiceTitan.
  */
+import { after } from "next/server";
 import { phoneKey } from "@/lib/callbacks/live";
 import type { Campaign, CancelLog, Invoice, Job } from "@/lib/stats/types";
 import { stGet, stGetAll } from "./client";
@@ -19,7 +20,7 @@ const CANCEL_REASONS = "jpm/v2/tenant/{tenant}/job-cancel-reasons";
 
 /** Jobs and invoices sync at most this often */
 const EXPORT_GAP_MS = 60_000;
-/** Campaigns reload this often */
+/** Campaigns and cancel reasons reload this often */
 const LIST_TTL_MS = 6 * 3_600_000;
 
 interface ExportPage<T> {
@@ -145,61 +146,93 @@ interface RawCampaign {
   campaignPhoneNumbers?: string[] | null;
 }
 
-interface Lists {
-  campaigns: Campaign[];
-  /** Cancel reason id -> name */
-  cancelReasons: Record<number, string>;
+/** A rarely changing ServiceTitan list, kept in memory and reloaded every few hours */
+interface ListCache<T> {
+  value?: T;
   loadedAt: number;
+  pending?: Promise<T> | null;
 }
 
-const gl = globalThis as unknown as { __stLists?: Lists; __stListsPending?: Promise<Lists> | null };
+const gl = globalThis as unknown as { __stCampaigns?: ListCache<Campaign[]>; __stReasons?: ListCache<Record<number, string>> };
 
-async function loadLists(): Promise<Lists> {
-  const [camps, reasons] = await Promise.all([stGetAll<RawCampaign>(CAMPAIGNS, {}), stGetAll<{ id: number; name: string | null }>(CANCEL_REASONS, {}).catch((e: unknown) => {
-      // Only the Scorecard needs these: never let them break the Stats page
-      console.warn("ServiceTitan cancel reasons could not be loaded:", e instanceof Error ? e.message : e);
-      return [];
-    }),
-  ]);
-  return {
-    campaigns: camps.map((c) => ({
-      id: c.id,
-      name: c.name.trim(),
-      category: c.category?.name?.trim() || null,
-      numbers: (c.campaignPhoneNumbers ?? []).map(phoneKey).filter(Boolean),
-    })),
-    // Old reasons are renamed "...deactivated" in ServiceTitan; the jobs canceled with them keep the plain name
-    cancelReasons: Object.fromEntries(reasons.map((r) => [r.id, (r.name ?? "").replace(/\s*deactivated\s*$/i, "").trim() || "Unnamed reason"])),
-    loadedAt: Date.now(),
-  };
-}
-
-async function lists(): Promise<Lists> {
-  // (a copy made before cancel reasons were added is reloaded)
-  if (gl.__stLists?.cancelReasons && Date.now() - gl.__stLists.loadedAt < LIST_TTL_MS) return gl.__stLists;
-  gl.__stListsPending ??= loadLists().finally(() => {
-    gl.__stListsPending = null;
-  });
+/** Keeps a load going after the answer is sent (on Vercel the function would otherwise be paused) */
+function keepAlive(p: Promise<unknown>): void {
   try {
-    gl.__stLists = await gl.__stListsPending;
-  } catch (e) {
-    // Keep using the last good copy if there is one
-    if (!gl.__stLists) throw e;
-    console.warn("ServiceTitan campaigns could not be refreshed:", e instanceof Error ? e.message : e);
+    after(() => p.catch(() => undefined));
+  } catch {
+    // Not inside a request (tests, scripts): the promise simply runs on
   }
-  return gl.__stLists;
 }
+
+/**
+ * The cached list. A stale copy is returned at once while a new one loads in the background.
+ * With no copy yet: waits at most `waitMs` (then undefined), or for the whole load if waitMs is not given.
+ */
+async function cachedList<T>(c: ListCache<T>, load: () => Promise<T>, waitMs?: number): Promise<T | undefined> {
+  if (c.value !== undefined && Date.now() - c.loadedAt < LIST_TTL_MS) return c.value;
+  if (!c.pending) {
+    c.pending = load()
+      .then((v) => {
+        c.value = v;
+        c.loadedAt = Date.now();
+        return v;
+      })
+      .finally(() => {
+        c.pending = null;
+      });
+    c.pending.catch((e: unknown) => console.warn("ServiceTitan list could not be loaded:", e instanceof Error ? e.message : e));
+  }
+  const pending = c.pending;
+  keepAlive(pending);
+  if (c.value !== undefined) return c.value;
+  if (waitMs === undefined) return pending;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => (timer = setTimeout(r, waitMs, undefined)));
+  try {
+    return await Promise.race([pending.catch(() => undefined), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadCampaigns(): Promise<Campaign[]> {
+  const camps = await stGetAll<RawCampaign>(CAMPAIGNS, {});
+  return camps.map((c) => ({
+    id: c.id,
+    name: c.name.trim(),
+    category: c.category?.name?.trim() || null,
+    numbers: (c.campaignPhoneNumbers ?? []).map(phoneKey).filter(Boolean),
+  }));
+}
+
+async function loadCancelReasons(): Promise<Record<number, string>> {
+  const reasons = await stGetAll<{ id: number; name: string | null }>(CANCEL_REASONS, {});
+  // Old reasons are renamed "...deactivated" in ServiceTitan; the jobs canceled with them keep the plain name
+  return Object.fromEntries(reasons.map((r) => [r.id, (r.name ?? "").replace(/\s*deactivated\s*$/i, "").trim() || "Unnamed reason"]));
+}
+
+/**
+ * ServiceTitan's campaigns list can take a minute or more to answer. The pages wait for it only briefly
+ * the first time; until it arrives, calls still show the campaign name ServiceTitan put on them.
+ */
+const CAMPAIGN_WAIT_MS = 8_000;
 
 export interface BusinessData {
   jobs: Job[];
   invoices: Invoice[];
   campaigns: Campaign[];
+  /** The campaigns list is still loading: calls matched only by tracking number are not shown yet */
+  campaignsPending: boolean;
 }
 
 /** Jobs and invoices changed since `from` (and everything after), plus campaigns */
 export async function syncBusiness(from: number): Promise<BusinessData> {
-  const [l] = await Promise.all([lists(), jobs.sync(from), invoices.sync(from)]);
-  return { jobs: jobs.values(), invoices: invoices.values(), campaigns: l.campaigns };
+  const [campaigns] = await Promise.all([
+    cachedList((gl.__stCampaigns ??= { loadedAt: 0 }), loadCampaigns, CAMPAIGN_WAIT_MS),
+    jobs.sync(from),
+    invoices.sync(from),
+  ]);
+  return { jobs: jobs.values(), invoices: invoices.values(), campaigns: campaigns ?? [], campaignsPending: !campaigns };
 }
 
 /** Jobs changed since `from` (and everything after). Same cache as syncBusiness. */
@@ -216,6 +249,11 @@ export interface CancellationData {
 
 /** Jobs and cancel logs changed since `from` (and everything after), plus cancel reason names */
 export async function syncCancellations(from: number): Promise<CancellationData> {
-  const [l] = await Promise.all([lists(), jobs.sync(from), cancelLogs.sync(from)]);
-  return { jobs: jobs.values(), logs: cancelLogs.values(), reasons: l.cancelReasons ?? {} };
+  const [reasons] = await Promise.all([
+    // Only shown as names on the Scorecard: never let them break the page
+    cachedList((gl.__stReasons ??= { loadedAt: 0 }), loadCancelReasons).catch(() => undefined),
+    jobs.sync(from),
+    cancelLogs.sync(from),
+  ]);
+  return { jobs: jobs.values(), logs: cancelLogs.values(), reasons: reasons ?? {} };
 }

@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
       syncBusiness(from - BOOKING_WINDOW_MS),
     ]);
     const stats = computeStats({ calls, ...business, from, to, syncedAt });
-    return NextResponse.json(stats, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...stats, campaignsPending: business.campaignsPending }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     const status = err instanceof ServiceTitanError ? err.status : 502;
     const message = err instanceof ServiceTitanError ? err.message : "Could not reach ServiceTitan.";

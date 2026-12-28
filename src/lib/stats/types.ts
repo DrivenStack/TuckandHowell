@@ -131,6 +131,8 @@ export interface StatsData {
   trend: { unit: "hour" | "day"; points: TrendPoint[] };
   speedVsBooking: SpeedBookingRow[];
   campaigns: CampaignRow[];
+  /** ServiceTitan's campaigns list has not loaded yet: calls are matched only by the campaign on the call */
+  campaignsPending?: boolean;
   funnel: { leads: number; reached: number; jobs: number; invoicedJobs: number; invoiced: number; paid: number };
   leads: LeadRow[];
   hotLeads: HotLeadSummary;

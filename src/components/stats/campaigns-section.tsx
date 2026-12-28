@@ -29,7 +29,7 @@ function WithProof({ k, label, shown, strong, total }: { k: string; label: strin
   );
 }
 
-export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvName: string }) {
+export function CampaignsSection({ rows, pending, csvName }: { rows: CampaignRow[]; pending?: boolean; csvName: string }) {
   const [sort, setSort] = useState<SortKey>("jobs");
   const named = rows.filter((r) => r.key !== "none");
   const top = [...named].sort((a, b) => b[sort] - a[sort] || b.calls - a.calls).slice(0, 10);
@@ -74,6 +74,11 @@ export function CampaignsSection({ rows, csvName }: { rows: CampaignRow[]; csvNa
       question="Which marketing brings calls, and which brings booked jobs?"
       info={`Each call is matched to the campaign ServiceTitan put on it, or else to the campaign whose tracking number was dialed. Lead calls are calls typed Booked or Unbooked; conversion is booked ÷ lead calls. Jobs created are jobs made in these dates with that campaign; invoiced and paid come from their invoices.${none && none.calls ? ` ${none.calls} calls had no campaign; almost all are typed Not a lead (spam, vendors, existing customers on the main line).` : ""}`}
     >
+      {pending && (
+        <p className="mb-3 text-caption text-muted-foreground" role="status">
+          Still loading the campaign list from ServiceTitan. Some calls may show as no campaign until it arrives.
+        </p>
+      )}
       {named.length === 0 ? (
         <p className="text-small text-muted-foreground">No campaign calls or jobs in this period.</p>
       ) : (
