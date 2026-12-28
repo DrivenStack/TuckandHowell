@@ -105,8 +105,8 @@ function describe(key: string, dates: string, campaignName: (k: string) => strin
           rule: "Inbound calls nobody picked up.",
           check: calls("Filter: Inbound, no agent"),
         };
-      if (a === "declined") return { title: "Declined calls", kind: "call", share: ["Unbooked", "Leads"], rule: `Unbooked ÷ (Booked + Unbooked).`, check: calls(`Filter: Inbound, ${lead}`) };
-      if (a === "declined-reason") return { title: `Declined: ${b}`, kind: "call", rule: `Unbooked calls with reason ${b}.`, check: calls(`Filter: Unbooked, Reason ${b}`) };
+      if (a === "declined") return { title: "Unbooked calls", kind: "call", share: ["Unbooked", "Leads"], rule: `Unbooked ÷ (Booked + Unbooked).`, check: calls(`Filter: Inbound, ${lead}`) };
+      if (a === "declined-reason") return { title: `Unbooked: ${b}`, kind: "call", rule: `Unbooked calls with reason ${b}.`, check: calls(`Filter: Unbooked, Reason ${b}`) };
       if (a === "followup") return { title: "Declined on follow-up", kind: "call", rule: "Hot lead tries ticked Declined.", check: calls("Open the call and read its memo") };
       if (a === "cancel") return { title: "Cancellation rate", kind: "job", share: ["Canceled", "Jobs"], rule: "Jobs created this week now Canceled.", check: jobs("Count status Canceled") };
       if (a === "cancel-reason") return { title: `Canceled: ${b}`, kind: "job", rule: `Canceled jobs with reason ${b}.`, check: jobs("Open each job to see its reason") };

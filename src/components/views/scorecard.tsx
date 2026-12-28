@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Weekly scorecard: missed calls, declined calls, cancellation rate and cancellation reasons for
+ * Weekly scorecard: missed calls, unbooked calls, cancellation rate and cancellation reasons for
  * one week (Monday to Sunday), next to the week before. The week is kept in the address
  * (?week=2026-12-14), so a reload or a shared link shows the same week. Rules in lib/stats/scorecard.ts.
  */
@@ -56,7 +56,7 @@ export function ScorecardView() {
     <div>
       <PageHeader
         title="Weekly Scorecard"
-        description="Missed calls, declined calls and cancellations, Monday to Sunday, live from ServiceTitan."
+        description="Missed calls, unbooked calls and cancellations, Monday to Sunday, live from ServiceTitan."
         actions={week && thisWeek && oldest ? <WeekPicker week={week} thisWeek={thisWeek} oldest={oldest} onChange={go} /> : <div className="h-11 w-full animate-pulse rounded-[10px] bg-subtle sm:w-80" />}
       />
       {live.status === "loading" || !data ? (
@@ -138,8 +138,8 @@ function Tiles({ data }: { data: Scorecard }) {
       ),
     },
     {
-      proof: <Proof k="sc:declined" label="Declined calls" shown={fmtInt(w.declined.total)} />,
-      label: "Declined calls",
+      proof: <Proof k="sc:declined" label="Unbooked calls" shown={fmtInt(w.declined.total)} />,
+      label: "Unbooked calls",
       value: fmtInt(w.declined.total),
       sub: (
         <>
@@ -284,7 +284,7 @@ function DeclinedPanel({ w }: { w: WeekScore }) {
   return (
     <Panel
       id="declined"
-      title="Declined calls"
+      title="Unbooked calls"
       question="Callers who wanted work but did not book. Why?"
       info="Inbound lead calls ServiceTitan typed Unbooked: the caller asked about work and did not book. The share is out of all lead calls (Booked + Unbooked). Reasons are the call reason picked in ServiceTitan. Hot leads that declined on a follow-up try are counted separately."
       actions={
@@ -295,12 +295,12 @@ function DeclinedPanel({ w }: { w: WeekScore }) {
       }
     >
       {d.total === 0 ? (
-        <p className="text-small text-muted-foreground">No declined calls this week.</p>
+        <p className="text-small text-muted-foreground">No unbooked calls this week.</p>
       ) : (
         <>
           <p className="mb-5 text-body">
             <strong className="num font-semibold">{fmtInt(d.total)}</strong> of {fmtInt(d.leadCalls)} callers who wanted work did not book ({fmtPct(ratio(d.total, d.leadCalls))})
-            <Proof k="sc:declined" label="Declined calls" shown={fmtPct(ratio(d.total, d.leadCalls))} />.
+            <Proof k="sc:declined" label="Unbooked calls" shown={fmtPct(ratio(d.total, d.leadCalls))} />.
             {d.onFollowUp ? (
               <>
                 {" "}
@@ -309,7 +309,7 @@ function DeclinedPanel({ w }: { w: WeekScore }) {
               </>
             ) : null}
           </p>
-          <ReasonBars items={d.reasons} total={d.total} color={DECLINED} label="Declined calls by call reason" proofKey="sc:declined-reason" />
+          <ReasonBars items={d.reasons} total={d.total} color={DECLINED} label="Unbooked calls by call reason" proofKey="sc:declined-reason" />
         </>
       )}
     </Panel>
