@@ -18,23 +18,20 @@ import { CallbacksSection } from "@/components/stats/callbacks-section";
 import { CampaignsSection } from "@/components/stats/campaigns-section";
 import { HotLeadsSection } from "@/components/stats/hot-leads-section";
 import { LeadsSection } from "@/components/stats/leads-section";
-import { Tile } from "@/components/stats/parts";
+import { LifecycleSection } from "@/components/stats/lifecycle-section";
+import { CohortNote, Tile } from "@/components/stats/parts";
 import { Proof, ProofScopeProvider } from "@/components/proof/proof";
+import { useAppStore } from "@/store/app";
 import type { ProofScope } from "@/lib/proof/types";
 import { ConnectionError, StaleNotice } from "./callbacks";
 
 export function StatsView() {
   const [preset, setPreset] = useState<RangePreset>("7d");
   const [custom, setCustom] = useState<{ from: number; to: number } | null>(null);
+  const cohort = useAppStore((s) => s.view) === "cohort";
   const range = useLocalRange(preset, custom);
-  const live = useLiveStats(range.from ? range : null);
+  const live = useLiveStats(range.from ? range : null, cohort);
   const data = live.data;
-  // Only used once data has loaded, so the range is set
-  const csv = (what: string) => `${what}-${fmt(range.from, "yyyy-MM-dd")}-to-${fmt(range.to, "yyyy-MM-dd")}`;
-  // Proof lists use the exact dates the server worked these numbers out for
-  const from = data?.from;
-  const to = data?.to;
-  const scope = useMemo<ProofScope | null>(() => (from !== undefined && to !== undefined ? { page: "stats", from, to } : null), [from, to]);
 
   return (
     <div>
@@ -59,25 +56,46 @@ export function StatsView() {
           <StatsLoading />
         )
       ) : (
-        <ProofScopeProvider scope={scope}>
+        <>
           <StaleNotice error={live.error} />
-          <Totals data={data} rangeLabel={range.label} />
-          <div className="mt-6 grid gap-6">
-            <CallbacksSection data={data} />
-            <AgentsSection agents={data.agents} months={data.months} csvName={csv("team-performance")} />
-            <HotLeadsSection data={data.hotLeads} />
-            <CampaignsSection rows={data.campaigns} pending={data.campaignsPending} csvName={csv("campaigns")} />
-            <LeadsSection funnel={data.funnel} leads={data.leads} csvName={csv("leads")} />
-            <BookingSection rows={data.speedVsBooking} />
-          </div>
-          <SourceNote source="ServiceTitan calls, jobs, invoices and campaigns, refreshed every minute" className="mt-6" />
-        </ProofScopeProvider>
+          <StatsBody data={data} rangeLabel={range.label} />
+        </>
       )}
     </div>
   );
 }
 
-function StatsLoading() {
+/**
+ * Every Stats section for numbers already loaded: Callcenter Stats, and the week on the Weekly
+ * Scorecard. Proof buttons inside check the exact dates (and view) the server worked them out for.
+ */
+export function StatsBody({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
+  const csv = (what: string) => `${what}-${fmt(data.from, "yyyy-MM-dd")}-to-${fmt(data.to, "yyyy-MM-dd")}`;
+  const { from, to, cohort } = data;
+  const scope = useMemo<ProofScope>(() => ({ page: "stats", from, to, cohort }), [from, to, cohort]);
+  return (
+    <ProofScopeProvider scope={scope}>
+      {data.cohort && data.matches ? (
+        <CohortNote>
+          everything follows the {fmtInt(data.totals.inboundCalls)} calls that came in during these dates. Jobs, invoices and payments count for those calls whenever they happened. Jobs: {fmtInt(data.matches.confirmed)} confirmed (linked to the call in ServiceTitan), {fmtInt(data.matches.inferred)} inferred (same customer and location within 72 hours).
+        </CohortNote>
+      ) : null}
+      <Totals data={data} rangeLabel={rangeLabel} />
+      <div className="mt-6 grid gap-6">
+        {data.lifecycle ? <LifecycleSection life={data.lifecycle} /> : null}
+        <CallbacksSection data={data} />
+        <AgentsSection agents={data.agents} months={data.months} csvName={csv("team-performance")} />
+        <HotLeadsSection data={data.hotLeads} />
+        <CampaignsSection rows={data.campaigns} pending={data.campaignsPending} cohort={data.cohort} csvName={csv("campaigns")} />
+        <LeadsSection funnel={data.funnel} leads={data.leads} cohort={data.cohort} csvName={csv("leads")} />
+        <BookingSection rows={data.speedVsBooking} />
+      </div>
+      <SourceNote source="ServiceTitan calls, jobs, invoices and campaigns, refreshed every minute" className="mt-6" />
+    </ProofScopeProvider>
+  );
+}
+
+export function StatsLoading() {
   return (
     <div>
       <p className="mb-4 flex items-center gap-2 text-small text-muted-foreground" role="status">
@@ -102,7 +120,7 @@ function Totals({ data, rangeLabel }: { data: StatsData; rangeLabel: string }) {
       tone: open ? "text-alarm" : undefined,
     },
     { k: "booked-calls", label: "Booked calls", value: fmtInt(t.bookedCalls), sub: "Calls in typed Booked" },
-    { k: "jobs-created", label: "Jobs created", value: fmtInt(t.jobsBooked), sub: "From calls, web and office" },
+    { k: "jobs-created", label: "Jobs created", value: fmtInt(t.jobsBooked), sub: data.cohort && data.matches ? `${fmtInt(data.matches.confirmed)} confirmed · ${fmtInt(data.matches.inferred)} inferred` : "From calls, web and office" },
     { k: "invoiced", label: "Invoiced", value: fmtUsd(t.invoiced), sub: "For those jobs" },
     { k: "paid", label: "Paid", value: fmtUsd(t.paid), sub: `${fmtUsd(Math.max(0, t.invoiced - t.paid))} still owed` },
   ];

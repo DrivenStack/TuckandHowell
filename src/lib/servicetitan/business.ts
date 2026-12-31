@@ -88,6 +88,9 @@ interface RawJob {
   jobStatus: string | null;
   createdOn: string;
   active?: boolean;
+  locationId?: number | null;
+  recallForId?: number | null;
+  warrantyId?: number | null;
 }
 
 interface RawInvoice {
@@ -116,6 +119,8 @@ const jobs = exportStore<RawJob, Job>("jobs", JOBS_EXPORT, (j) =>
         leadCallId: j.leadCallId ?? null,
         status: j.jobStatus ?? "Unknown",
         createdAt: Date.parse(j.createdOn),
+        locationId: j.locationId ?? null,
+        followUp: !!(j.recallForId || j.warrantyId),
       },
 );
 

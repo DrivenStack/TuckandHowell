@@ -1,21 +1,32 @@
 "use client";
 
 /**
- * Weekly scorecard: missed calls, unbooked calls, cancellation rate and cancellation reasons for
- * one week (Monday to Sunday), next to the week before. The week is kept in the address
+ * Weekly scorecard: one dashboard for one week (Monday to Sunday), next to the week before. Calls,
+ * bookings, missed and unbooked calls, cancellations and money at the top; then the detail.
+ * Missed, unbooked and cancellations come from lib/stats/scorecard.ts; the rest from the same
+ * calculation as Callcenter Stats (lib/stats/compute.ts) for the week's dates. The week is kept in the address
  * (?week=2026-12-14), so a reload or a shared link shows the same week. Rules in lib/stats/scorecard.ts.
  */
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { fmtElapsed, fmtInt, fmtPct, ratio } from "@/lib/format";
+import { fmtElapsed, fmtInt, fmtPct, fmtUsd, ratio } from "@/lib/format";
 import { MAX_WEEKS_BACK, type Count, type Scorecard, type WeekScore, weekStart } from "@/lib/stats/scorecard";
 import { fmt, nyAddDays, nyTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { useLiveScorecard, useNow } from "@/components/app/hooks";
+import { useLiveScorecard, useLiveStats, useNow } from "@/components/app/hooks";
+import { rangeFromPreset } from "@/lib/range";
+import type { StatsData } from "@/lib/stats/types";
+import { AgentsSection } from "@/components/stats/agents-section";
+import { BookingSection } from "@/components/stats/booking-section";
+import { CampaignsSection } from "@/components/stats/campaigns-section";
+import { HotLeadsSection } from "@/components/stats/hot-leads-section";
+import { LeadsSection } from "@/components/stats/leads-section";
+import { LifecycleSection } from "@/components/stats/lifecycle-section";
+import { useAppStore } from "@/store/app";
 import { PageHeader, SourceNote } from "@/components/common/page";
-import { BarRow, MoreDetails, Panel, Tile } from "@/components/stats/parts";
+import { BarRow, CohortNote, MoreDetails, Panel, Tile } from "@/components/stats/parts";
 import { Proof, ProofScopeProvider } from "@/components/proof/proof";
 import type { ProofScope } from "@/lib/proof/types";
 import { ConnectionError, StaleNotice } from "./callbacks";
@@ -41,11 +52,23 @@ export function ScorecardView() {
   const oldest = thisWeek ? nyAddDays(thisWeek, -7 * MAX_WEEKS_BACK) : null;
   const asked = parseWeek(params.get("week"));
   const week = thisWeek && oldest ? (asked && asked >= oldest && asked <= thisWeek ? asked : thisWeek) : null;
-  const live = useLiveScorecard(week);
+  const cohort = useAppStore((s) => s.view) === "cohort";
+  const live = useLiveScorecard(week, cohort);
   const data = live.data;
   // Proof lists are for the week these numbers were worked out for
   const shownWeek = data?.week.start;
-  const scope = useMemo<ProofScope | null>(() => (shownWeek !== undefined ? { page: "scorecard", week: shownWeek } : null), [shownWeek]);
+  const shownCohort = data?.cohort ?? false;
+  const scope = useMemo<ProofScope | null>(() => (shownWeek !== undefined ? { page: "scorecard", week: shownWeek, cohort: shownCohort } : null), [shownWeek, shownCohort]);
+
+  // The same numbers as Callcenter Stats, for this week and the week before
+  const stats = useWeekStats(week, now, cohort);
+  const prevStats = useWeekStats(week ? nyAddDays(week, -7) : null, now, cohort);
+  const statsData = stats.live.data;
+  const sFrom = statsData?.from;
+  const sTo = statsData?.to;
+  const sCohort = statsData?.cohort ?? false;
+  const statsScope = useMemo<ProofScope | null>(() => (sFrom !== undefined && sTo !== undefined ? { page: "stats", from: sFrom, to: sTo, cohort: sCohort } : null), [sFrom, sTo, sCohort]);
+  const csv = (what: string) => (week ? `${what}-week-of-${fmt(week, "yyyy-MM-dd")}` : what);
 
   const go = (w: number) => {
     // This week needs no address: a plain /scorecard always opens the current week
@@ -56,7 +79,7 @@ export function ScorecardView() {
     <div>
       <PageHeader
         title="Weekly Scorecard"
-        description="Missed calls, unbooked calls and cancellations, Monday to Sunday, live from ServiceTitan."
+        description="Calls, bookings, missed calls, cancellations and money, Monday to Sunday, live from ServiceTitan."
         actions={week && thisWeek && oldest ? <WeekPicker week={week} thisWeek={thisWeek} oldest={oldest} onChange={go} /> : <div className="h-11 w-full animate-pulse rounded-[10px] bg-subtle sm:w-80" />}
       />
       {live.status === "loading" || !data ? (
@@ -70,18 +93,65 @@ export function ScorecardView() {
         )
       ) : (
         <ProofScopeProvider scope={scope}>
-          <StaleNotice error={live.error} />
-          <Tiles data={data} />
+          <StaleNotice error={live.error ?? stats.live.error} />
+          {data.cohort ? (
+            <CohortNote>
+              everything follows this week&apos;s inbound calls. Their jobs, cancellations, invoices and payments count here even if they happened later.
+              {statsData?.matches ? ` Jobs: ${fmtInt(statsData.matches.confirmed)} confirmed (linked to the call in ServiceTitan), ${fmtInt(statsData.matches.inferred)} inferred (same customer and location within 72 hours).` : ""}
+            </CohortNote>
+          ) : null}
+          <Tiles data={data} stats={statsData} prevStats={prevStats.live.data} statsScope={statsScope} loading={!stats.tooOld && !statsData} />
+          {statsData?.lifecycle && statsScope ? (
+            <div className="mt-6">
+              <ProofScopeProvider scope={statsScope}>
+                <LifecycleSection life={statsData.lifecycle} />
+              </ProofScopeProvider>
+            </div>
+          ) : null}
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <MissedPanel w={data.week} />
             <DeclinedPanel w={data.week} />
-            <CancellationsPanel w={data.week} className="lg:col-span-2" />
+            <CancellationsPanel w={data.week} cohort={data.cohort} className="lg:col-span-2" />
           </div>
-          <SourceNote source="ServiceTitan calls, jobs and job cancellations, refreshed every minute" className="mt-6" />
+          {statsData && statsScope ? (
+            <ProofScopeProvider scope={statsScope}>
+              <div className="mt-6 grid gap-6">
+                <AgentsSection agents={statsData.agents} months={statsData.months} csvName={csv("team-performance")} />
+                <HotLeadsSection data={statsData.hotLeads} />
+                <CampaignsSection rows={statsData.campaigns} pending={statsData.campaignsPending} cohort={statsData.cohort} csvName={csv("campaigns")} />
+                <LeadsSection funnel={statsData.funnel} leads={statsData.leads} cohort={statsData.cohort} csvName={csv("leads")} />
+                <BookingSection rows={statsData.speedVsBooking} />
+              </div>
+            </ProofScopeProvider>
+          ) : stats.tooOld ? (
+            <p className="mt-6 text-small text-muted-foreground">Team performance, campaigns, leads and money go back {STATS_OLDEST_DAYS} days. Pick a more recent week to see them.</p>
+          ) : stats.live.status === "error" ? (
+            <div className="mt-6">
+              <ConnectionError message={stats.live.error} />
+            </div>
+          ) : (
+            <p className="mt-6 flex items-center gap-2 text-small text-muted-foreground" role="status">
+              <RefreshCw className="size-4 animate-spin" aria-hidden />
+              Loading team performance, campaigns, leads and money from ServiceTitan…
+            </p>
+          )}
+          <SourceNote source="ServiceTitan calls, jobs, cancellations, invoices and campaigns, refreshed every minute" className="mt-6" />
         </ProofScopeProvider>
       )}
     </div>
   );
+}
+
+/** Jobs, money, campaigns and team numbers are read this far back (see the stats API) */
+const STATS_OLDEST_DAYS = 60;
+
+/** The Callcenter Stats numbers for one week (Monday to Sunday, or to now this week) */
+function useWeekStats(week: number | null, now: number, cohort: boolean) {
+  const end = week ? Math.min(nyAddDays(week, 7) - 1, now) : 0;
+  const tooOld = !!week && !!now && week < nyAddDays(now, -STATS_OLDEST_DAYS);
+  const range = useMemo(() => (week && now ? rangeFromPreset("custom", now, { from: week, to: end }) : null), [week, end, now]);
+  const live = useLiveStats(tooOld ? null : range, cohort);
+  return { live, tooOld };
 }
 
 function WeekPicker({ week, thisWeek, oldest, onChange }: { week: number; thisWeek: number; oldest: number; onChange: (w: number) => void }) {
@@ -120,10 +190,46 @@ function LastWeek({ value }: { value: string }) {
   );
 }
 
-function Tiles({ data }: { data: Scorecard }) {
+/** One row of numbers for the week: calls and bookings, what went wrong, then money */
+function Tiles({ data, stats, prevStats, statsScope, loading }: { data: Scorecard; stats: StatsData | null; prevStats: StatsData | null; statsScope: ProofScope | null; loading: boolean }) {
   const { week: w, prev: p } = data;
   const top = w.cancellations.reasons[0];
+  const t = stats?.totals;
+  const pt = prevStats?.totals;
+  // Numbers from the stats calculation check their proof against the week's stats dates
+  const statsProof = (k: string, label: string, shown: string) =>
+    statsScope ? (
+      <ProofScopeProvider scope={statsScope}>
+        <Proof k={k} label={label} shown={shown} />
+      </ProofScopeProvider>
+    ) : null;
+  const pending = <span className="inline-block h-8 w-16 animate-pulse rounded-[6px] bg-subtle align-middle" aria-label="Loading" />;
+  const fromStats = (value: (x: NonNullable<typeof t>) => string, last: (x: NonNullable<typeof t>) => string, sub: (x: NonNullable<typeof t>) => ReactNode) => ({
+    value: t ? value(t) : loading ? pending : "–",
+    sub: t ? (
+      <>
+        {sub(t)}
+        {pt ? (
+          <>
+            <br />
+            <LastWeek value={last(pt)} />
+          </>
+        ) : null}
+      </>
+    ) : null,
+  });
+  const open = stats?.outcomes.open ?? 0;
   const tiles: { label: string; value: ReactNode; tone?: string; sub: ReactNode; proof: ReactNode }[] = [
+    {
+      label: "Calls in",
+      proof: t ? statsProof("calls-in", "Calls in", fmtInt(t.inboundCalls)) : null,
+      ...fromStats((x) => fmtInt(x.inboundCalls), (x) => fmtInt(x.inboundCalls), () => "Inbound calls"),
+    },
+    {
+      label: "Booked calls",
+      proof: t ? statsProof("booked-calls", "Booked calls", fmtInt(t.bookedCalls)) : null,
+      ...fromStats((x) => fmtInt(x.bookedCalls), (x) => fmtInt(x.bookedCalls), () => "Calls in typed Booked"),
+    },
     {
       proof: <Proof k="sc:missed" label="Missed calls" shown={fmtInt(w.missed.total)} />,
       label: "Missed calls",
@@ -147,6 +253,22 @@ function Tiles({ data }: { data: Scorecard }) {
           <br />
           <LastWeek value={fmtInt(p.declined.total)} />
         </>
+      ),
+    },
+    {
+      label: "Open call backs",
+      tone: open ? "text-alarm" : undefined,
+      proof: stats ? statsProof("cb:open", "Open call backs", fmtInt(open)) : null,
+      value: stats ? fmtInt(open) : loading ? pending : "–",
+      sub: stats ? (open ? "Still waiting for a call" : "All handled") : null,
+    },
+    {
+      label: "Jobs created",
+      proof: t ? statsProof("jobs-created", "Jobs created", fmtInt(t.jobsBooked)) : null,
+      ...fromStats(
+        (x) => fmtInt(x.jobsBooked),
+        (x) => fmtInt(x.jobsBooked),
+        () => (stats?.cohort && stats.matches ? `${fmtInt(stats.matches.confirmed)} confirmed · ${fmtInt(stats.matches.inferred)} inferred` : "From calls, web and office"),
       ),
     },
     {
@@ -175,11 +297,21 @@ function Tiles({ data }: { data: Scorecard }) {
         "No jobs canceled"
       ),
     },
+    {
+      label: "Invoiced",
+      proof: t ? statsProof("invoiced", "Invoiced", fmtUsd(t.invoiced)) : null,
+      ...fromStats((x) => fmtUsd(x.invoiced), (x) => fmtUsd(x.invoiced), () => "For those jobs"),
+    },
+    {
+      label: "Paid",
+      proof: t ? statsProof("paid", "Paid", fmtUsd(t.paid)) : null,
+      ...fromStats((x) => fmtUsd(x.paid), (x) => fmtUsd(x.paid), (x) => `${fmtUsd(Math.max(0, x.invoiced - x.paid))} still owed`),
+    },
   ];
   return (
-    <section aria-label={`Week of ${w.label}`} className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-4">
-      {tiles.map((t) => (
-        <Tile key={t.label} label={t.label} value={t.value} sub={t.sub} tone={t.tone} className="bg-panel" proof={t.proof} />
+    <section aria-label={`Week of ${w.label}`} className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-hero)] border border-line bg-line lg:grid-cols-5">
+      {tiles.map((x) => (
+        <Tile key={x.label} label={x.label} value={x.value} sub={x.sub} tone={x.tone} className="bg-panel" proof={x.proof} />
       ))}
     </section>
   );
@@ -316,22 +448,22 @@ function DeclinedPanel({ w }: { w: WeekScore }) {
   );
 }
 
-function CancellationsPanel({ w, className }: { w: WeekScore; className?: string }) {
+function CancellationsPanel({ w, cohort, className }: { w: WeekScore; cohort?: boolean; className?: string }) {
   const c = w.cancellations;
   return (
     <Panel
       id="cancellations"
       title="Cancellations"
-      question="Of the jobs booked this week, how many were canceled, and why?"
-      info="Cancellation rate: of the jobs created this week, the share that are now Canceled in ServiceTitan. A job canceled next week still counts against the week it was booked, so a recent week can go up. Reasons are the cancel reason picked in ServiceTitan."
+      question={cohort ? "Of the jobs from this week's calls, how many were canceled, and why?" : "Of the jobs booked this week, how many were canceled, and why?"}
+      info={cohort ? "Cohort View: of the jobs that came from this week's inbound calls (linked to the call in ServiceTitan, or the same customer and location within 72 hours), the share that are now Canceled. A job canceled later still counts for the week of its call. Reasons are the cancel reason picked in ServiceTitan." : "Cancellation rate: of the jobs created this week, the share that are now Canceled in ServiceTitan. A job canceled next week still counts against the week it was booked, so a recent week can go up. Reasons are the cancel reason picked in ServiceTitan."}
       className={className}
     >
       {c.jobs === 0 ? (
-        <p className="text-small text-muted-foreground">No jobs created this week.</p>
+        <p className="text-small text-muted-foreground">{cohort ? "No jobs from this week's calls." : "No jobs created this week."}</p>
       ) : (
         <>
           <p className="mb-5 text-body">
-            <strong className="num font-semibold">{fmtInt(c.canceled)}</strong> of {fmtInt(c.jobs)} jobs created this week {c.canceled === 1 ? "was" : "were"} canceled (
+            <strong className="num font-semibold">{fmtInt(c.canceled)}</strong> of {fmtInt(c.jobs)} {cohort ? "jobs from this week's calls" : "jobs created this week"} {c.canceled === 1 ? "was" : "were"} canceled (
             <strong className="num font-semibold">{fmtPct(c.rate ?? 0)}</strong>
             <Proof k="sc:cancel" label="Cancellation rate" shown={fmtPct(c.rate ?? 0)} />).
           </p>

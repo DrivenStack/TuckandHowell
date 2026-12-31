@@ -8,7 +8,7 @@ import { buildScorecard, MAX_WEEKS_BACK, weekStart } from "@/lib/stats/scorecard
 import { nyAddDays } from "@/lib/time";
 
 /**
- * GET /api/scorecard?week=<ms>
+ * GET /api/scorecard?week=<ms>[&cohort=1]
  * The weekly scorecard for the week (Monday to Sunday, New York) containing `week`, and the week
  * before it, live from ServiceTitan (read only). Defaults to this week.
  */
@@ -28,7 +28,8 @@ export async function GET(request: NextRequest) {
   const from = nyAddDays(start, -7);
   try {
     const [{ calls, syncedAt }, { jobs, logs, reasons }] = await Promise.all([syncCalls(from), syncCancellations(from)]);
-    const card = buildScorecard(start, { calls, jobs, logs, reasons, now: Date.now(), syncedAt });
+    const cohort = request.nextUrl.searchParams.get("cohort") === "1";
+    const card = buildScorecard(start, { calls, jobs, logs, reasons, now: Date.now(), syncedAt, cohort });
     return NextResponse.json(card, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     const status = err instanceof ServiceTitanError ? err.status : 502;

@@ -9,12 +9,15 @@
  *  - Cancellation rate: of the jobs created that week, the share that are now Canceled. Jobs
  *    canceled later still count against the week they were booked in.
  *  - Cancellation reasons: the reason picked in ServiceTitan when those jobs were canceled.
+ *  - Cohort View (`cohort`): the cancellation rate is of the jobs that came from that week's inbound
+ *    calls (matched as in cohort.ts, confirmed or inferred), whenever they were created.
  */
 import { buildCallbackRows, type LiveCall } from "@/lib/callbacks/live";
 import { readTries } from "@/lib/callbacks/lead-touches";
 import { fmtElapsed } from "@/lib/format";
 import type { ProofSink } from "@/lib/proof/types";
 import { fmt, nyAddDays, nyStartOfDay, nyStartOfWeek } from "@/lib/time";
+import { matchCohortJobs, matchDetail, type CohortMatch } from "./cohort";
 import type { CancelLog, Job } from "./types";
 
 export const NO_REASON = "No reason picked";
@@ -78,7 +81,11 @@ export interface Scorecard {
   week: WeekScore;
   prev: WeekScore;
   syncedAt: number;
+  /** Cohort View: cancellations of jobs from each week's calls */
+  cohort: boolean;
 }
+
+type WeekData = { calls: LiveCall[]; jobs: Job[]; logs: CancelLog[]; reasons: Record<number, string>; now: number; cohort?: boolean };
 
 /** Monday 12:00 am (New York) of the week a time falls in */
 export const weekStart = (ts: number) => nyStartOfDay(nyStartOfWeek(ts));
@@ -97,7 +104,7 @@ const tally = (names: string[]): Count[] => {
 };
 
 /** `proof`, when given, is told every record behind every number (Super Admin proof lists) */
-export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; logs: CancelLog[]; reasons: Record<number, string>; now: number }, proof?: ProofSink): WeekScore {
+export function scoreWeek(start: number, d: WeekData, proof?: ProofSink): WeekScore {
   const end = nyAddDays(start, 7);
   const last = Math.min(end, d.now) - 1;
   const inWeek = (t: number) => t >= start && t < end;
@@ -122,7 +129,11 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
     const cur = logByJob.get(l.jobId);
     if (!cur || l.at > cur.at) logByJob.set(l.jobId, l);
   }
-  const created = d.jobs.filter((j) => inWeek(j.createdAt));
+  // Jobs created that week, or (Cohort View) the jobs from that week's inbound calls
+  const matches = d.cohort ? matchCohortJobs(inbound, d.jobs) : null;
+  const matchOf = new Map<number, CohortMatch>();
+  for (const m of matches?.values() ?? []) matchOf.set(m.job.id, m);
+  const created = matches ? [...matches.values()].map((m) => m.job) : d.jobs.filter((j) => inWeek(j.createdAt));
   const list: CanceledJob[] = created
     .filter((j) => j.status === "Canceled")
     .map((j) => {
@@ -149,7 +160,10 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
     const canceled = new Map(list.map((j) => [j.jobId, j]));
     for (const j of created) {
       const x = canceled.get(j.id);
-      proof("sc:cancel", { jobId: j.id, counted: !!x, detail: x ? `Canceled: ${x.reason}${x.memo ? ` (${x.memo})` : ""}` : undefined });
+      const m = matchOf.get(j.id);
+      const how = m ? matchDetail(m) : undefined;
+      const why = x ? `Canceled: ${x.reason}${x.memo ? ` (${x.memo})` : ""}` : undefined;
+      proof("sc:cancel", { jobId: j.id, callId: m?.call.id, counted: !!x, detail: [why, how].filter(Boolean).join(" · ") || undefined });
       if (x) proof(`sc:cancel-reason:${x.reason}`, { jobId: j.id, detail: `Canceled: ${x.reason}${x.memo ? ` (${x.memo})` : ""}` });
     }
   }
@@ -182,6 +196,6 @@ export function scoreWeek(start: number, d: { calls: LiveCall[]; jobs: Job[]; lo
   };
 }
 
-export function buildScorecard(start: number, d: { calls: LiveCall[]; jobs: Job[]; logs: CancelLog[]; reasons: Record<number, string>; now: number; syncedAt: number }): Scorecard {
-  return { week: scoreWeek(start, d), prev: scoreWeek(nyAddDays(start, -7), d), syncedAt: d.syncedAt };
+export function buildScorecard(start: number, d: WeekData & { syncedAt: number }): Scorecard {
+  return { week: scoreWeek(start, d), prev: scoreWeek(nyAddDays(start, -7), d), syncedAt: d.syncedAt, cohort: !!d.cohort };
 }

@@ -19,7 +19,7 @@ const OUTCOME_COLOR: Record<LeadOutcome, string> = {
 
 type Show = "all" | "job" | "invoiced";
 
-export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["funnel"]; leads: LeadRow[]; csvName: string }) {
+export function LeadsSection({ funnel, leads, cohort, csvName }: { funnel: StatsData["funnel"]; leads: LeadRow[]; cohort?: boolean; csvName: string }) {
   const [show, setShow] = useState<Show>("job");
   const rows = leads.filter((l) => (show === "job" ? l.job : show === "invoiced" ? l.invoiced > 0 : true));
   const steps = [
@@ -119,7 +119,7 @@ export function LeadsSection({ funnel, leads, csvName }: { funnel: StatsData["fu
       id="leads"
       title="Lead to invoice"
       question="How many callers became paying customers?"
-      info="A lead is a caller who wanted work, or a caller we owed a call back. Their job is the job booked on that call, or the first job created for the same customer within 3 days after it ('later' in the table). Each job counts once. Invoiced is the job's invoice total; paid is that total minus what is still owed. Jobs that are not finished yet may have no invoice."
+      info={`A lead is a caller who wanted work, or a caller we owed a call back. ${cohort ? "Cohort View: their job is the job ServiceTitan links to that call (confirmed), or else the same customer's job at the same location within 72 hours ('later' in the table, inferred)." : "Their job is the job booked on that call, or the first job created for the same customer within 3 days after it ('later' in the table)."} Each job counts once. Invoiced is the job's invoice total; paid is that total minus what is still owed. Jobs that are not finished yet may have no invoice.`}
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <ul className="space-y-4" aria-label="From lead to invoice">

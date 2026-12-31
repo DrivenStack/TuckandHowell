@@ -11,6 +11,10 @@ export interface Job {
   leadCallId: number | null;
   status: string;
   createdAt: number;
+  /** Service location of the job */
+  locationId?: number | null;
+  /** A recall or warranty visit for an earlier job: not a new service request */
+  followUp?: boolean;
 }
 
 /** A job cancellation in ServiceTitan: which job, the reason picked, and the note typed */
@@ -111,10 +115,39 @@ export interface AgentRow extends AgentCounts {
   months: Record<string, AgentCounts>;
 }
 
+/** The cohort's path: calls in -> leads -> jobs booked -> job outcome -> invoiced -> collected */
+export interface Lifecycle {
+  calls: number;
+  /** Callers who wanted work or needed a call back, plus any call that got a job */
+  leads: number;
+  /** Jobs from those calls (one per call) */
+  booked: number;
+  confirmed: number;
+  inferred: number;
+  completed: number;
+  canceled: number;
+  /** Scheduled, dispatched, working or on hold */
+  open: number;
+  /** Completed jobs with no invoice above $0: work done, nothing billed */
+  completedNotInvoiced: number;
+  /** Jobs with an invoice total above $0, and that money */
+  invoicedJobs: number;
+  invoiced: number;
+  /** Jobs with nothing left to pay, and the money collected on all jobs */
+  paidJobs: number;
+  collected: number;
+}
+
 export interface StatsData {
   from: number;
   to: number;
   syncedAt: number;
+  /** Cohort View: jobs and money only from the inbound calls in these dates (see stats/cohort.ts) */
+  cohort: boolean;
+  /** Cohort View: how the jobs were tied to the calls */
+  matches: { confirmed: number; inferred: number } | null;
+  /** Cohort View: where the calls in went, step by step (see computeStats) */
+  lifecycle: Lifecycle | null;
   totals: {
     inboundCalls: number;
     /** Inbound calls the CSR typed Booked in ServiceTitan (the number Lace reports as booked) */

@@ -17,7 +17,7 @@ const MAX_RANGE_MS = 62 * 24 * 3_600_000;
 const OLDEST_MS = 63 * 24 * 3_600_000;
 
 /**
- * GET /api/proof?key=<number>&from=<ms>&to=<ms>   (Stats and Hot leads)
+ * GET /api/proof?key=<number>&from=<ms>&to=<ms>[&cohort=1]   (Stats and Hot leads)
  * GET /api/proof?key=<number>&week=<ms>           (Weekly Scorecard)
  * Every ServiceTitan record behind one number on the page, with the rule used and how to check
  * it in ServiceTitan. Super Admin only. Reads only; nothing is written to ServiceTitan.
@@ -38,14 +38,14 @@ export async function GET(request: NextRequest) {
     if (!Number.isFinite(at) || at > now || weekStart(at) < nyAddDays(weekStart(now), -7 * MAX_WEEKS_BACK)) {
       return NextResponse.json({ error: `Pick a week in the last ${MAX_WEEKS_BACK} weeks.` }, { status: 400 });
     }
-    scope = { page: "scorecard", week: weekStart(at) };
+    scope = { page: "scorecard", week: weekStart(at), cohort: params.get("cohort") === "1" };
   } else {
     const from = Number(params.get("from"));
     const to = Math.min(params.get("to") ? Number(params.get("to")) : now, now);
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return NextResponse.json({ error: "Pick a valid date range." }, { status: 400 });
     if (to - from > MAX_RANGE_MS) return NextResponse.json({ error: "Pick a range of 62 days or less." }, { status: 400 });
     if (from < now - OLDEST_MS) return NextResponse.json({ error: "Pick dates in the last 60 days." }, { status: 400 });
-    scope = { page: "stats", from, to };
+    scope = { page: "stats", from, to, cohort: params.get("cohort") === "1" };
   }
 
   try {

@@ -52,6 +52,9 @@ interface ExportCall {
   excuseMemo: string | null;
   /** The job booked from this call */
   job?: { id: number } | null;
+  /** The customer and service location ServiceTitan put on the call */
+  customer?: { id: number } | null;
+  location?: { id: number } | null;
 }
 
 interface ExportPage {
@@ -68,6 +71,8 @@ interface Cache {
   written: Map<number, number>;
   /** Call id -> id of the job booked from it */
   callJobs: Map<number, number>;
+  /** Call id -> customer and service location ids from the call export (for matching jobs to calls) */
+  callPlaces: Map<number, { customerId: number | null; locationId: number | null }>;
   /** Memos are loaded for calls changed at or after this time */
   memosFrom: number | null;
   /** Where the export continues from next time */
@@ -79,11 +84,12 @@ interface Cache {
 }
 
 const g = globalThis as typeof globalThis & { __stCalls?: Cache };
-const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), written: new Map(), callJobs: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
+const cache: Cache = (g.__stCalls ??= { calls: new Map(), memos: new Map(), written: new Map(), callJobs: new Map(), callPlaces: new Map(), memosFrom: null, memoToken: null, loadedFrom: null, lastSyncAt: 0, pending: null });
 // A cache made before memos existed
 cache.memos ??= new Map();
 cache.written ??= new Map();
 cache.callJobs ??= new Map();
+cache.callPlaces ??= new Map();
 cache.memosFrom ??= null;
 cache.memoToken ??= null;
 
@@ -143,6 +149,7 @@ async function syncMemos(from: number) {
     const page = await stGet<ExportPage>(CALLS_EXPORT, { from: token, includeRecentChanges: "true" });
     for (const c of page.data ?? []) {
       if (c.job?.id) cache.callJobs.set(c.id, c.job.id);
+      if (c.customer?.id || c.location?.id) cache.callPlaces.set(c.id, { customerId: c.customer?.id ?? null, locationId: c.location?.id ?? null });
       const written = cache.written.get(c.id);
       if (written && c.modifiedOn && Date.parse(c.modifiedOn) < written) continue;
       const memo = c.excuseMemo?.trim();
@@ -195,7 +202,10 @@ export async function syncCalls(from: number): Promise<{ calls: LiveCall[]; sync
   const calls = [...cache.calls.values()].map((c) => {
     const memo = cache.memos.get(c.id) ?? null;
     const jobId = cache.callJobs.get(c.id) ?? null;
-    return memo === c.memo && jobId === c.jobId ? c : { ...c, memo, jobId };
+    const place = cache.callPlaces.get(c.id);
+    const customerId = c.customerId ?? place?.customerId ?? null;
+    const locationId = place?.locationId ?? null;
+    return memo === c.memo && jobId === c.jobId && customerId === c.customerId && locationId === c.locationId ? c : { ...c, memo, jobId, customerId, locationId };
   });
   return { calls, syncedAt: cache.lastSyncAt };
 }

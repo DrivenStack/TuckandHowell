@@ -94,6 +94,23 @@ function describe(key: string, dates: string, campaignName: (k: string) => strin
       const t = { leads: "Leads", reached: "Leads reached", jobs: "Leads booked", invoiced: "Leads invoiced" }[a] ?? a;
       return { title: t, kind: "call", share: a === "leads" ? undefined : [t, "Leads"], rule: "Lead = Booked/Unbooked or missed call. Job = on the call or within 3 days.", check: calls(`Filter: Inbound, ${lead}, plus missed calls`) };
     }
+    case "life": {
+      const matched = "Job = ServiceTitan link (confirmed), else same customer + location within 72 h (inferred).";
+      const each = calls("Filter: Inbound. Open each call's job");
+      if (a === "calls") return { title: "Leads from calls in (Cohort View)", kind: "call", share: ["Leads", "Calls in"], rule: "Lead = Booked/Unbooked, missed call, or any call that got a job.", check: calls("Filter: Inbound") };
+      if (a === "leads") return { title: "Leads booked (Cohort View)", kind: "call", share: ["Booked", "Leads"], rule: matched, check: each };
+      if (a === "booked") return { title: "Jobs booked (Cohort View)", kind: "job", rule: matched, check: each };
+      if (a === "completed" || a === "canceled" || a === "open") {
+        const t = { completed: "Completed", canceled: "Canceled", open: "Still open" }[a];
+        return { title: `Jobs ${t.toLowerCase()} (Cohort View)`, kind: "job", rule: a === "open" ? "Jobs from these calls not yet Completed or Canceled." : `Jobs from these calls with status ${t}.`, check: each };
+      }
+      if (a === "invoiced") return { title: "Invoiced (Cohort View)", kind: "job", money: "invoiced", rule: "Invoice totals of the jobs from these calls.", check: each };
+      if (a === "collected") return { title: "Collected (Cohort View)", kind: "job", money: "paid", rule: "Invoice totals minus balance owed, jobs from these calls.", check: each };
+      if (a === "completed-not-invoiced") return { title: "Completed, not invoiced (Cohort View)", kind: "job", rule: "Completed jobs from these calls with no invoice above $0 (no-charge visits, or a bill not sent).", check: each };
+      if (a === "has-invoice") return { title: "Jobs invoiced (Cohort View)", kind: "job", share: ["Invoiced", "Jobs"], rule: "Jobs from these calls with an invoice total above $0.", check: each };
+      if (a === "paid-in-full") return { title: "Paid in full (Cohort View)", kind: "job", share: ["Paid in full", "Invoiced jobs"], rule: "Invoiced jobs with no balance left.", check: each };
+      return null;
+    }
     case "hot":
       return { title: `Hot leads: ${HOT_LABEL[a] ?? a}`, kind: "call", share: a === "total" || a === "notCalled" ? undefined : [HOT_LABEL[a] ?? a, "All"], rule: "Unbooked calls picked up. Lost = no booking in 7 days. Done = 3 tries or declined.", check: calls("Filter: Inbound + Unbooked") };
     case "sc": {
@@ -128,19 +145,41 @@ interface Data {
   now: number;
 }
 
+/** Cohort View: jobs and money come only from jobs matched to the inbound calls (lib/stats/cohort.ts) */
+const MATCHED = "Matched: ServiceTitan link (confirmed), else same customer + location within 72 h (inferred).";
+function cohortRule(key: string, info: Describe, dates: string, campaignName: (k: string) => string): Describe {
+  const [base, a, b] = key.split(":");
+  const title = `${info.title} (Cohort View)`;
+  const calls = (filter: string) => CALLS_CHECK(dates, filter);
+  const each = "Open each call's job, or the customer's jobs";
+  if (base === "jobs-created") return { ...info, title, kind: "job", rule: `Jobs from the inbound calls in these dates. ${MATCHED}`, check: calls(`Filter: Inbound. ${each}`) };
+  if (base === "invoiced" || base === "paid") return { ...info, title, rule: `Invoice totals${base === "paid" ? " minus balance" : ""} of jobs from these calls, paid at any time.`, check: calls(`Filter: Inbound. ${each}`) };
+  if (base === "campaign" && (b === "jobs" || b === "invoiced" || b === "paid")) {
+    const name = campaignName(a);
+    const what = b === "jobs" ? "Jobs" : `Invoice totals${b === "paid" ? " minus balance" : ""} of jobs`;
+    return { ...info, title, rule: `${what} from ${name} calls. ${MATCHED}`, check: calls(`Filter: Inbound, Campaign ${name}. ${each}`) };
+  }
+  if (base === "funnel") return { ...info, title, rule: a === "money" || a === "paid" ? info.rule : `Lead = Booked/Unbooked or missed call. ${MATCHED}` };
+  if (base === "sc" && a === "cancel") return { ...info, title, rule: `Of the jobs from this week's inbound calls, the share now Canceled. ${MATCHED}`, check: calls(`Filter: Inbound, this week. ${each}`) };
+  if (base === "sc" && a === "cancel-reason") return { ...info, title, rule: `Jobs from this week's calls canceled with this reason.` };
+  return info;
+}
+
 /** The proof list for one number, or null when the key is not a number we show */
 export function buildProof(key: string, scope: ProofScope, d: Data): ProofResult | null {
   const from = scope.page === "stats" ? scope.from : scope.week;
   const to = scope.page === "stats" ? scope.to : Math.min(nyAddDays(scope.week, 7), d.now) - 1;
   const dates = `${fmt(from, "MMM d")} – ${fmt(to, "MMM d, yyyy")}`;
   const campaignName = (k: string) => (k === "none" ? "No campaign" : (d.campaigns.find((c) => String(c.id) === k)?.name ?? d.calls.find((c) => String(c.campaignId) === k)?.campaignName ?? `Campaign ${k}`));
-  const info = describe(key, dates, campaignName);
-  if (!info) return null;
+  const described = describe(key, dates, campaignName);
+  if (!described) return null;
+  const cohort = !!scope.cohort && !key.startsWith("hot:");
+  const info = cohort ? cohortRule(key, described, dates, campaignName) : described;
 
   /* ---------- Which records: from the same calculation as the page ---------- */
   const refs: ProofRef[] = [];
   // Money numbers are counted from the same jobs as their count
-  const want = key === "invoiced" || key === "paid" ? "jobs-created" : key.replace(/^(campaign:.+):(invoiced|paid)$/, "$1:jobs").replace(/^funnel:(money|paid)$/, "funnel:jobs");
+  const want = key === "invoiced" || key === "paid" ? "jobs-created" : key === "life:invoiced" || key === "life:collected" ? "life:booked" : key.replace(/^(campaign:.+):(invoiced|paid)$/, "$1:jobs").replace(/^funnel:(money|paid)$/, "funnel:jobs");
   const onlyCounted = /^funnel:(money|paid)$/.test(key);
   if (key.startsWith("hot:")) {
     const status = key.split(":")[1];
@@ -148,11 +187,11 @@ export function buildProof(key: string, scope: ProofScope, d: Data): ProofResult
     const pool = status === "notCalled" ? rows.filter(isNotCalled) : rows;
     for (const r of pool) refs.push({ callId: r.callId, counted: hotCounts(r, status), detail: hotDetail(r) });
   } else if (scope.page === "stats") {
-    computeStats({ calls: d.calls, jobs: d.jobs, invoices: d.invoices, campaigns: d.campaigns, from, to, syncedAt: d.syncedAt }, (k, ref) => {
+    computeStats({ calls: d.calls, jobs: d.jobs, invoices: d.invoices, campaigns: d.campaigns, from, to, syncedAt: d.syncedAt, cohort }, (k, ref) => {
       if (k === want && (!onlyCounted || ref.counted)) refs.push(onlyCounted ? { ...ref, counted: true } : ref);
     });
   } else {
-    scoreWeek(scope.week, d, (k, ref) => {
+    scoreWeek(scope.week, { ...d, cohort }, (k, ref) => {
       if (k === key) refs.push(ref);
     });
   }

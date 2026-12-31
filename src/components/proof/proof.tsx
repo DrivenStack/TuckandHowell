@@ -62,6 +62,7 @@ export function Proof({ k, label, shown, of, className }: { k: string; label: st
 
 function proofUrl(k: string, scope: ProofScope) {
   const q = new URLSearchParams({ key: k });
+  if (scope.cohort) q.set("cohort", "1");
   if (scope.page === "scorecard") q.set("week", String(scope.week));
   else {
     q.set("from", String(scope.from));

@@ -7,7 +7,7 @@ import { Check, ChevronDown, LogOut, Monitor, Moon, ShieldCheck, Sun, UserRound,
 import { logout } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
 import { fmtAgo, fmtTime } from "@/lib/time";
-import { useAppStore, type ThemeChoice } from "@/store/app";
+import { useAppStore, type ReportView, type ThemeChoice } from "@/store/app";
 import { useLiveStore } from "@/store/live";
 import { useMeStore, type Me } from "@/store/me";
 import { Button } from "@/components/ui/button";
@@ -295,7 +295,12 @@ function Header({ me, open, onToggle }: { me: Me | null } & GroupProps) {
         <HeaderBrand me={me} />
         <div className="flex-1" />
         {/* ServiceTitan freshness: only on the call center pages, where the data is loaded */}
-        {!m.callCenter.length || pathname === "/progress" || pathname === "/review" ? null : <Freshness />}
+        {!m.callCenter.length || pathname === "/progress" || pathname === "/review" ? null : (
+          <>
+            <Freshness />
+            <ViewToggle className="max-lg:hidden" />
+          </>
+        )}
         <ThemeToggle />
         <SignOut />
       </div>
@@ -347,6 +352,7 @@ function Header({ me, open, onToggle }: { me: Me | null } & GroupProps) {
               );
             })}
           </div>
+          {pathname === "/progress" || pathname === "/review" ? null : <ViewToggle full className="mt-2" />}
           {m.soon ? <SoonRow /> : null}
         </nav>
       ) : null}
@@ -416,6 +422,37 @@ function ThemeToggle() {
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const VIEWS: { value: ReportView; label: string; tip: string }[] = [
+  { value: "activity", label: "Activity", tip: "Everything that happened in the dates picked" },
+  { value: "cohort", label: "Cohort", tip: "What became of the calls that came in during the dates picked: their jobs, cancellations and money, whenever they happened" },
+];
+
+/** Activity View or Cohort View, for every call center page. `full`: the full-width row on phones and tablets. */
+function ViewToggle({ full, className }: { full?: boolean; className?: string }) {
+  const view = useAppStore((s) => s.view);
+  const setView = useAppStore((s) => s.setView);
+  return (
+    <div className={cn("flex shrink-0 rounded-[10px] border border-line-strong p-0.5", full ? "grid grid-cols-2 bg-panel" : "ml-1", className)} role="radiogroup" aria-label="Report view">
+      {VIEWS.map((v) => (
+        <Tooltip key={v.value}>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === v.value}
+              onClick={() => setView(v.value)}
+              className={cn("rounded-[8px] px-2.5 text-caption font-medium whitespace-nowrap", full ? "h-9" : "h-8", view === v.value ? "bg-ink text-on-ink" : "text-muted-foreground hover:text-ink")}
+            >
+              {v.label} View
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{v.tip}</TooltipContent>
+        </Tooltip>
+      ))}
+    </div>
   );
 }
 

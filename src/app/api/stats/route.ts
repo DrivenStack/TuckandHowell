@@ -40,7 +40,8 @@ export async function GET(request: NextRequest) {
       // Jobs and invoices are synced from a few days before, to catch jobs booked just before a call
       syncBusiness(from - BOOKING_WINDOW_MS),
     ]);
-    const stats = computeStats({ calls, ...business, from, to, syncedAt });
+    const cohort = request.nextUrl.searchParams.get("cohort") === "1";
+    const stats = computeStats({ calls, ...business, from, to, syncedAt, cohort });
     return NextResponse.json({ ...stats, campaignsPending: business.campaignsPending }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     const status = err instanceof ServiceTitanError ? err.status : 502;

@@ -39,6 +39,8 @@ export interface LiveCall {
   reason?: string | null;
   /** ServiceTitan customer the call is linked to */
   customerId?: number | null;
+  /** ServiceTitan service location on the call (from the call export) */
+  locationId?: number | null;
   /** Marketing campaign ServiceTitan linked the call to (by the number dialed) */
   campaignId?: number | null;
   campaignName?: string | null;

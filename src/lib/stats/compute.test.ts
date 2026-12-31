@@ -175,3 +175,50 @@ describe("words", () => {
     expect(words("Completed")).toBe("Completed");
   });
 });
+
+describe("Cohort View", () => {
+  it("counts only jobs from the calls in (confirmed or inferred) and their money, under the call's campaign", () => {
+    const booked = call({ callType: "Booked", agentName: "Small, Lexa", customerId: 5, campaignId: 7 });
+    const later = call({ from: "8645550202", callType: "Unbooked", agentName: "Small, Lexa", customerId: 6 });
+    const onCall = job({ leadCallId: booked.id, customerId: 5, campaignId: 8 });
+    const sameCustomer = job({ customerId: 6, createdAt: T0 + DAY }); // not linked: inferred (same customer within 72 hours)
+    const web = job({ campaignId: 8 }); // no call at all
+    const invoices: Invoice[] = [
+      { jobId: onCall.id, total: 500, balance: 100 },
+      { jobId: sameCustomer.id, total: 300, balance: 0 },
+      { jobId: web.id, total: 900, balance: 0 },
+    ] as Invoice[];
+    const jobs = [onCall, sameCustomer, web];
+
+    const all = run([booked, later], jobs, invoices);
+    expect(all.cohort).toBe(false);
+    expect(all.totals).toMatchObject({ inboundCalls: 2, bookedCalls: 1, jobsBooked: 3, invoiced: 1700, paid: 1600 });
+    expect(all.funnel.jobs).toBe(2);
+
+    const c = computeStats({ calls: [booked, later], jobs, invoices, campaigns, from: T0 - 60 * MIN, to: T0 + 5 * DAY, syncedAt: T0, cohort: true });
+    expect(c.cohort).toBe(true);
+    expect(c.totals).toMatchObject({ inboundCalls: 2, bookedCalls: 1, jobsBooked: 2, invoiced: 800, paid: 700 });
+    expect(c.matches).toEqual({ confirmed: 1, inferred: 1 });
+    expect(c.funnel.jobs).toBe(2);
+    expect(c.leads.find((l) => l.callId === later.id)?.jobLink).toBe("customer");
+    // Both calls dialed the Google LSA number: their jobs sit there, not under the job's own campaign (Direct Mail)
+    expect(c.campaigns.find((r) => r.name === "Google LSA")).toMatchObject({ jobs: 2, invoiced: 800, paid: 700 });
+    expect(c.campaigns.find((r) => r.name === "Direct Mail")).toBeUndefined();
+    // Lifecycle: 2 calls, both leads, both got a job; one paid in full, one still owes $100
+    expect(all.lifecycle).toBeNull();
+    expect(c.lifecycle).toEqual({ calls: 2, leads: 2, booked: 2, confirmed: 1, inferred: 1, completed: 2, canceled: 0, open: 0, completedNotInvoiced: 0, invoicedJobs: 2, invoiced: 800, paidJobs: 1, collected: 700 });
+  });
+});
+
+describe("cohort lifecycle", () => {
+  it("follows the calls in to job outcomes and money, and keeps non-leads out", () => {
+    const spam = call({ callType: "Not a lead", agentName: "Small, Lexa" });
+    const lead = call({ from: "8645550303", callType: "Unbooked", agentName: "Small, Lexa", customerId: 31 });
+    const booked = call({ from: "8645550404", callType: "Booked", agentName: "Small, Lexa", customerId: 32 });
+    const excused = call({ from: "8645550505", callType: "Excused", agentName: "Small, Lexa", customerId: 33 });
+    const canceled = job({ leadCallId: booked.id, customerId: 32, status: "Canceled" });
+    const open = job({ leadCallId: excused.id, customerId: 33, status: "Scheduled" }); // a job makes the call a lead
+    const s = computeStats({ calls: [spam, lead, booked, excused], jobs: [canceled, open], invoices: [], campaigns, from: T0 - 60 * MIN, to: T0 + 5 * DAY, syncedAt: T0, cohort: true });
+    expect(s.lifecycle).toMatchObject({ calls: 4, leads: 3, booked: 2, completed: 0, canceled: 1, open: 1, invoicedJobs: 0, paidJobs: 0, invoiced: 0, collected: 0 });
+  });
+});

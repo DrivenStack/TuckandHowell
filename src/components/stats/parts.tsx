@@ -83,6 +83,15 @@ export function BarRow({
   );
 }
 
+/** The strip at the top of a page in Cohort View, saying what its numbers follow */
+export function CohortNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="mb-4 rounded-[12px] border border-cool/30 bg-cool-tint px-4 py-3 text-small" role="status">
+      <strong className="font-semibold">Cohort View:</strong> {children}
+    </p>
+  );
+}
+
 export function Tile({ label, value, sub, tone, className, proof }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string; className?: string; proof?: ReactNode }) {
   return (
     <div className={cn("min-w-0 p-4 sm:p-5", className)}>

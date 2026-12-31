@@ -4,7 +4,8 @@
  */
 
 /** What a proof list is for. The key says which number; the scope says which dates. */
-export type ProofScope = { page: "stats"; from: number; to: number } | { page: "scorecard"; week: number };
+/** cohort: the Cohort View (jobs and money only from the calls in; see lib/stats/cohort.ts) */
+export type ProofScope = { page: "stats"; from: number; to: number; cohort?: boolean } | { page: "scorecard"; week: number; cohort?: boolean };
 
 /** Something a proof collector is told: this record went into that number */
 export interface ProofRef {

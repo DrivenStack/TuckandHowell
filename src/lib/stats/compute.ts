@@ -14,13 +14,19 @@
  *  - Campaign of a call: the campaign ServiceTitan put on it, otherwise the campaign whose
  *    tracking number was dialed.
  *  - Invoiced: invoice totals for the job. Paid: total minus the balance still owed.
+ *
+ * Cohort View (`cohort`): every job and dollar on the page comes from the inbound calls in the
+ * dates picked, whenever the job or payment happened. Jobs are matched to calls as in cohort.ts:
+ * the job ServiceTitan links to the call (confirmed), or else the same customer's job at the same
+ * location within 72 hours (inferred). Each job sits under its call's campaign.
  */
 import { buildHotLeads, summarizeHotLeads } from "@/lib/callbacks/hot-leads";
 import { buildCallbackRows, isAiAgent, phoneKey, SPEED_BUCKETS, timeBins, binCounts, formatPhone, type LiveCall } from "@/lib/callbacks/live";
 import { fmtElapsed, median } from "@/lib/format";
 import type { ProofSink } from "@/lib/proof/types";
+import { isLeadCall, matchCohortJobs, matchDetail, type CohortMatch } from "./cohort";
 import { DAY, fmt, nyParts, nyStartOfMonth, nyTime } from "@/lib/time";
-import type { AgentRow, Bucket, Campaign, CampaignRow, Invoice, Job, LeadOutcome, LeadRow, SpeedBookingRow, StatsData } from "./types";
+import type { AgentRow, Bucket, Campaign, CampaignRow, Invoice, Job, LeadOutcome, LeadRow, Lifecycle, SpeedBookingRow, StatsData } from "./types";
 
 /** A booking or a job this long after the call still counts for it */
 export const BOOKING_WINDOW_MS = 3 * DAY;
@@ -60,17 +66,18 @@ export interface StatsInput {
   jobs: Job[];
   invoices: Invoice[];
   campaigns: Campaign[];
-  /** User or employee id -> name */
   from: number;
   to: number;
   syncedAt: number;
+  /** Cohort View: only jobs from the inbound calls in these dates (see above) */
+  cohort?: boolean;
 }
 
 /**
  * `proof`, when given, is told every record that goes into every number (Super Admin proof lists).
  * It never changes the numbers.
  */
-export function computeStats({ calls, jobs, invoices, campaigns, from, to, syncedAt }: StatsInput, proof?: ProofSink): StatsData {
+export function computeStats({ calls, jobs, invoices, campaigns, from, to, syncedAt, cohort = false }: StatsInput, proof?: ProofSink): StatsData {
   const put: ProofSink = proof ?? (() => {});
   const inRange = (t: number) => t >= from && t <= to;
   const rows = buildCallbackRows(calls, from, to);
@@ -193,32 +200,84 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     put("calls-in", { callId: c.id });
     if (c.callType === "Booked") put("booked-calls", { callId: c.id });
   }
-  const jobsInRange = jobs.filter((j) => inRange(j.createdAt));
-  for (const j of jobsInRange) {
-    const camp = j.campaignId ? campaignById.get(j.campaignId) : undefined;
-    const row = camp ? campaignRow(String(camp.id), camp.name, camp.category) : campaignRow("none", NO_CAMPAIGN, null);
+  // Jobs created: every job made in these dates, or (Cohort View) the jobs from the calls in
+  const cohortJobs = cohort ? matchCohortJobs(inbound, jobs) : null;
+  const pageJobs: { job: Job; call?: LiveCall; m?: CohortMatch }[] = cohortJobs
+    ? [...cohortJobs.values()].map((m) => ({ job: m.job, call: m.call, m }))
+    : jobs.filter((j) => inRange(j.createdAt)).map((job) => ({ job }));
+  for (const { job: j, call, m } of pageJobs) {
+    let row: CampaignRow;
+    if (call) {
+      const k = campaignOf(call);
+      row = campaignRow(k.key, k.name, k.category);
+    } else {
+      const camp = j.campaignId ? campaignById.get(j.campaignId) : undefined;
+      row = camp ? campaignRow(String(camp.id), camp.name, camp.category) : campaignRow("none", NO_CAMPAIGN, null);
+    }
     row.jobs++;
     row.invoiced += invoicedOf(j.id);
     row.paid += paidOf(j.id);
-    put(`campaign:${row.key}:jobs`, { jobId: j.id });
-    put("jobs-created", { jobId: j.id });
+    const detail = m ? matchDetail(m) : undefined;
+    put(`campaign:${row.key}:jobs`, { jobId: j.id, callId: call?.id, detail });
+    put("jobs-created", { jobId: j.id, callId: call?.id, detail });
   }
   for (const row of campaignRows.values()) row.conversion = row.leadCalls ? row.bookedCalls / row.leadCalls : 0;
+
+  /* ---------- Cohort lifecycle: where the calls in went ---------- */
+  let lifecycle: Lifecycle | null = null;
+  if (cohortJobs) {
+    const life: Lifecycle = { calls: inbound.length, leads: 0, booked: 0, confirmed: 0, inferred: 0, completed: 0, canceled: 0, open: 0, completedNotInvoiced: 0, invoicedJobs: 0, invoiced: 0, paidJobs: 0, collected: 0 };
+    for (const c of inbound) {
+      const m = cohortJobs.get(c.id);
+      const lead = isLeadCall(c) || !!m;
+      put("life:calls", { callId: c.id, counted: lead, detail: lead ? (m ? matchDetail(m) : "Lead, no job") : "Not a lead" });
+      if (!lead) continue;
+      life.leads++;
+      put("life:leads", { callId: c.id, counted: !!m, detail: m ? matchDetail(m) : "No job" });
+    }
+    for (const m of cohortJobs.values()) {
+      const j = m.job;
+      const outcome = j.status === "Completed" ? "completed" : j.status === "Canceled" ? "canceled" : "open";
+      const inv = invoicedOf(j.id);
+      const paid = paidOf(j.id);
+      const ref = { jobId: j.id, callId: m.call.id, detail: `${words(j.status)} · ${matchDetail(m)}` };
+      life.booked++;
+      life[m.match]++;
+      life[outcome]++;
+      if (inv > 0) life.invoicedJobs++;
+      else if (outcome === "completed") {
+        life.completedNotInvoiced++;
+        put("life:completed-not-invoiced", ref);
+      }
+      if (inv > 0 && paid >= inv - 0.005) life.paidJobs++;
+      life.invoiced += inv;
+      life.collected += paid;
+      put("life:booked", ref);
+      put(`life:${outcome}`, ref);
+      put("life:has-invoice", { ...ref, counted: inv > 0 });
+      if (inv > 0) put("life:paid-in-full", { ...ref, counted: paid >= inv - 0.005 });
+    }
+    lifecycle = life;
+  }
 
   /* ---------- Leads, from source to invoice ---------- */
   const rowByCall = new Map(rows.map((r) => [r.callId, r]));
   const leadCalls = inbound.filter((c) => rowByCall.has(c.id) || (c.callType !== null && LEAD_TYPES.has(c.callType))).sort((a, b) => a.at - b.at);
   const claimed = new Set<number>();
   const linked = new Map<number, { job: Job; link: "call" | "customer" }>();
-  // Jobs booked on the call itself first, then the customer's next job within 3 days
-  for (const c of leadCalls) {
+  // Cohort View: the cohort's matches. Otherwise jobs booked on the call itself first, then the customer's next job within 3 days
+  for (const c of cohortJobs ? [] : leadCalls) {
     const j = directJob(c);
     if (j && !claimed.has(j.id)) {
       claimed.add(j.id);
       linked.set(c.id, { job: j, link: "call" });
     }
   }
-  for (const c of leadCalls) {
+  if (cohortJobs) for (const c of leadCalls) {
+    const m = cohortJobs.get(c.id);
+    if (m) linked.set(c.id, { job: m.job, link: m.match === "confirmed" ? "call" : "customer" });
+  }
+  for (const c of cohortJobs ? [] : leadCalls) {
     if (linked.has(c.id) || !c.customerId) continue;
     const j = (jobsByCustomer.get(c.customerId) ?? []).find((x) => !claimed.has(x.id) && x.createdAt >= c.at && x.createdAt <= c.at + BOOKING_WINDOW_MS);
     if (j) {
@@ -296,13 +355,16 @@ export function computeStats({ calls, jobs, invoices, campaigns, from, to, synce
     from,
     to,
     syncedAt,
+    cohort,
+    lifecycle,
+    matches: cohortJobs ? { confirmed: pageJobs.filter((p) => p.m?.match === "confirmed").length, inferred: pageJobs.filter((p) => p.m?.match === "inferred").length } : null,
     totals: {
       inboundCalls: inbound.length,
       bookedCalls: inbound.filter((c) => c.callType === "Booked").length,
       leads: leads.length,
-      jobsBooked: jobsInRange.length,
-      invoiced: jobsInRange.reduce((s, j) => s + invoicedOf(j.id), 0),
-      paid: jobsInRange.reduce((s, j) => s + paidOf(j.id), 0),
+      jobsBooked: pageJobs.length,
+      invoiced: pageJobs.reduce((s, p) => s + invoicedOf(p.job.id), 0),
+      paid: pageJobs.reduce((s, p) => s + paidOf(p.job.id), 0),
     },
     outcomes: { us: us.length, customer: customer.length, hand: hand.length, open: open.length },
     usSpeed: { buckets: buckets(usTimes), medianMs: usTimes.length ? median(usTimes) : null },

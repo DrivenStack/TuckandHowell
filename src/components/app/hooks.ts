@@ -152,24 +152,25 @@ export interface LiveStats {
   error: string | null;
 }
 
-/** Everything on the Stats page for a date range, refreshed every minute while the tab is visible */
-export function useLiveStats(range: Range | null): LiveStats {
+/** Everything on the Stats page for a date range, refreshed every minute while the tab is visible.
+ *  cohort: jobs and money only from the inbound calls in the range (see lib/stats/compute.ts). */
+export function useLiveStats(range: Range | null, cohort = false): LiveStats {
   const [state, setState] = useState<LiveStats & { key: string }>({ status: "loading", data: null, error: null, key: "" });
   const report = useLiveStore((s) => s.report);
   const router = useRouter();
   const now = useNow();
   const openEnded = range ? (now || range.to) - range.to < 5 * 60_000 : true;
-  const key = range ? `${range.from}:${openEnded ? "now" : range.to}` : "";
+  const key = range ? `${range.from}:${openEnded ? "now" : range.to}:${cohort ? 1 : 0}` : "";
 
   useEffect(() => {
     if (!key) return;
-    const [from, to] = key.split(":");
+    const [from, to, coh] = key.split(":");
     let alive = true;
     let timer: number | undefined;
     const load = async () => {
       window.clearTimeout(timer);
       try {
-        const res = await fetch(`/api/stats?from=${from}${to === "now" ? "" : `&to=${to}`}`, { cache: "no-store" });
+        const res = await fetch(`/api/stats?from=${from}${to === "now" ? "" : `&to=${to}`}${coh === "1" ? "&cohort=1" : ""}`, { cache: "no-store" });
         if (res.status === 401) {
           router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
           return;
@@ -287,12 +288,13 @@ export interface LiveScorecard {
   error: string | null;
 }
 
-/** The scorecard for the week starting `week` (Monday, New York), refreshed every minute while visible */
-export function useLiveScorecard(week: number | null): LiveScorecard {
+/** The scorecard for the week starting `week` (Monday, New York), refreshed every minute while visible.
+ *  cohort: cancellations of jobs from that week's calls (see lib/stats/scorecard.ts). */
+export function useLiveScorecard(week: number | null, cohort = false): LiveScorecard {
   const [state, setState] = useState<LiveScorecard & { key: string }>({ status: "loading", data: null, error: null, key: "" });
   const report = useLiveStore((s) => s.report);
   const router = useRouter();
-  const key = week ? String(week) : "";
+  const key = week ? `${week}:${cohort ? 1 : 0}` : "";
 
   useEffect(() => {
     if (!key) return;
@@ -303,7 +305,8 @@ export function useLiveScorecard(week: number | null): LiveScorecard {
       window.clearTimeout(timer);
       const turn = ++latest;
       try {
-        const res = await fetch(`/api/scorecard?week=${key}`, { cache: "no-store" });
+        const [w, coh] = key.split(":");
+        const res = await fetch(`/api/scorecard?week=${w}${coh === "1" ? "&cohort=1" : ""}`, { cache: "no-store" });
         if (res.status === 401) {
           router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;

@@ -76,4 +76,19 @@ describe("weekly scorecard", () => {
     expect(s.prev.declined.total).toBe(1);
     expect(s.prev.cancellations).toMatchObject({ jobs: 1, canceled: 1, rate: 1 });
   });
+
+  it("Cohort View: cancellation rate of the jobs from the week's calls, even when created or canceled later", () => {
+    const c1 = call({ customerId: 1 });
+    const c2 = call({ customerId: 2, callType: "Unbooked", at: MON + 6 * DAY + 20 * HOUR });
+    const linked = job({ leadCallId: c1.id, status: "Canceled" });
+    const nextWeek = job({ customerId: 2, createdAt: MON + 7 * DAY + 10 * HOUR }); // inferred, after the week
+    const walkIn = job({ customerId: 9 }); // no call: left out of the cohort
+    const logs: CancelLog[] = [{ id: 1, jobId: linked.id, at: MON + 9 * DAY, reasonId: 5, memo: null }] as CancelLog[];
+    const d = { calls: [c1, c2], jobs: [linked, nextWeek, walkIn], logs, reasons: { 5: "Price" }, now: MON + 10 * DAY, syncedAt: 0 };
+    expect(buildScorecard(MON, d).week.cancellations).toMatchObject({ jobs: 2, canceled: 1 });
+    const s = buildScorecard(MON, { ...d, cohort: true });
+    expect(s.cohort).toBe(true);
+    expect(s.week.cancellations).toMatchObject({ jobs: 2, canceled: 1, rate: 0.5, reasons: [{ name: "Price", count: 1 }] });
+    expect(s.week.cancellations.list.map((j) => j.jobId)).toEqual([linked.id]);
+  });
 });
